@@ -14,20 +14,17 @@ builder.Services
     {
         options.LoginPath = "/login";
         options.AccessDeniedPath = "/login";
-        options.ExpireTimeSpan = TimeSpan.FromHours(8);
-        options.SlidingExpiration = true;
     });
 
 builder.Services.AddAuthorization();
 builder.Services.AddCascadingAuthenticationState();
-builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<TokenStore>();
 builder.Services.AddScoped<JwtAuthStateProvider>();
 builder.Services.AddScoped<AuthenticationStateProvider>(sp => sp.GetRequiredService<JwtAuthStateProvider>());
 builder.Services.AddScoped<AuthorizedHttpMessageHandler>();
 
 var apiBaseUrl = builder.Configuration["ApiBaseUrl"]
-    ?? "https://localhost:7200/";
+    ?? "http://localhost:5200/";
 
 builder.Services.AddHttpClient<SecureNotesApiClient>(client =>
 {

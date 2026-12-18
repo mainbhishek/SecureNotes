@@ -65,9 +65,13 @@
         {
             _error = ex.Message;
         }
-        catch (Exception)
+        catch (HttpRequestException)
         {
-            _error = "Unable to reach the API. Make sure SecureNotes.Api is running.";
+            _error = "Unable to reach the API. Make sure SecureNotes.Api is running on http://localhost:5200.";
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
         }
         finally
         {

@@ -1,10 +1,11 @@
 @page "/notes"
 @rendermode @(new InteractiveServerRenderMode(prerender: false))
-@attribute [Authorize]
 @using SecureNotes.Web.Models
 @using SecureNotes.Web.Services
 @inject SecureNotesApiClient Api
 @inject TokenStore TokenStore
+@inject AuthenticationStateProvider AuthStateProvider
+@inject NavigationManager Nav
 
 <PageTitle>My notes · SecureNotes</PageTitle>
 
@@ -96,6 +97,13 @@
     {
         if (!firstRender)
         {
+            return;
+        }
+
+        var auth = await AuthStateProvider.GetAuthenticationStateAsync();
+        if (auth.User.Identity?.IsAuthenticated != true)
+        {
+            Nav.NavigateTo("/login?returnUrl=/notes");
             return;
         }
 
