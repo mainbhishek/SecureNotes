@@ -1,0 +1,77 @@
+@page "/login"
+@rendermode InteractiveServer
+@using SecureNotes.Web.Models
+@using SecureNotes.Web.Services
+@inject SecureNotesApiClient Api
+@inject JwtAuthStateProvider AuthState
+@inject NavigationManager Nav
+
+<PageTitle>Sign in · SecureNotes</PageTitle>
+
+<section class="auth-shell">
+    <div class="auth-card">
+        <p class="eyebrow">SecureNotes</p>
+        <h1>Sign in</h1>
+        <p class="muted">Access your private notes with a JWT-secured API.</p>
+
+        <EditForm Model="_model" OnValidSubmit="HandleLoginAsync">
+            <DataAnnotationsValidator />
+            <div class="field">
+                <label>Email</label>
+                <InputText @bind-Value="_model.Email" class="input" autocomplete="username" />
+                <ValidationMessage For="() => _model.Email" />
+            </div>
+            <div class="field">
+                <label>Password</label>
+                <InputText @bind-Value="_model.Password" type="password" class="input" autocomplete="current-password" />
+                <ValidationMessage For="() => _model.Password" />
+            </div>
+
+            @if (!string.IsNullOrWhiteSpace(_error))
+            {
+                <div class="alert">@_error</div>
+            }
+
+            <button class="btn btn-primary" type="submit" disabled="@_busy">
+                @(_busy ? "Signing in..." : "Sign in")
+            </button>
+        </EditForm>
+
+        <p class="footer-link">New here? <a href="/register">Create an account</a></p>
+    </div>
+</section>
+
+@code {
+    private readonly LoginFormModel _model = new();
+    private string? _error;
+    private bool _busy;
+
+    private async Task HandleLoginAsync()
+    {
+        _busy = true;
+        _error = null;
+        try
+        {
+            var result = await Api.LoginAsync(_model);
+            await AuthState.SignInAsync(result.AccessToken, new UserProfile
+            {
+                UserId = result.UserId,
+                Email = result.Email,
+                DisplayName = result.DisplayName
+            });
+            Nav.NavigateTo("/notes");
+        }
+        catch (ApiClientException ex)
+        {
+            _error = ex.Message;
+        }
+        catch (Exception)
+        {
+            _error = "Unable to reach the API. Make sure SecureNotes.Api is running.";
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+}

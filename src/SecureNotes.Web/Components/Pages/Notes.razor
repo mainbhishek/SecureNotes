@@ -1,0 +1,194 @@
+@page "/notes"
+@rendermode InteractiveServer
+@attribute [Authorize]
+@using SecureNotes.Web.Models
+@using SecureNotes.Web.Services
+@inject SecureNotesApiClient Api
+@inject TokenStore TokenStore
+
+<PageTitle>My notes · SecureNotes</PageTitle>
+
+<section class="notes-shell">
+    <header class="notes-header">
+        <div>
+            <p class="eyebrow">Private workspace</p>
+            <h1>My notes</h1>
+            <p class="muted">Only notes owned by your user id are returned by the API.</p>
+        </div>
+        <button class="btn btn-secondary" type="button" @onclick="StartCreate">New note</button>
+    </header>
+
+    @if (!string.IsNullOrWhiteSpace(_error))
+    {
+        <div class="alert">@_error</div>
+    }
+
+    @if (_showEditor)
+    {
+        <div class="editor-card">
+            <h2>@(_editingId is null ? "Create note" : "Edit note")</h2>
+            <EditForm Model="_form" OnValidSubmit="SaveAsync">
+                <DataAnnotationsValidator />
+                <div class="field">
+                    <label>Title</label>
+                    <InputText @bind-Value="_form.Title" class="input" />
+                    <ValidationMessage For="() => _form.Title" />
+                </div>
+                <div class="field">
+                    <label>Content</label>
+                    <InputTextArea @bind-Value="_form.Content" class="textarea" rows="8" />
+                    <ValidationMessage For="() => _form.Content" />
+                </div>
+                <div class="actions">
+                    <button class="btn btn-primary" type="submit" disabled="@_busy">Save</button>
+                    <button class="btn btn-ghost" type="button" @onclick="CancelEdit">Cancel</button>
+                </div>
+            </EditForm>
+        </div>
+    }
+
+    @if (_loading)
+    {
+        <p class="muted">Loading notes...</p>
+    }
+    else if (_notes.Count == 0)
+    {
+        <div class="empty">
+            <h2>No notes yet</h2>
+            <p>Create your first note to see owner-scoped CRUD in action.</p>
+        </div>
+    }
+    else
+    {
+        <div class="notes-grid">
+            @foreach (var note in _notes)
+            {
+                <article class="note-card">
+                    <h3>@note.Title</h3>
+                    <p>@note.Content</p>
+                    <div class="meta">
+                        <span>Created @note.CreatedAtUtc.ToLocalTime().ToString("g")</span>
+                        @if (note.UpdatedAtUtc is not null)
+                        {
+                            <span>Updated @note.UpdatedAtUtc.Value.ToLocalTime().ToString("g")</span>
+                        }
+                    </div>
+                    <div class="actions">
+                        <button class="btn btn-ghost" type="button" @onclick="() => StartEdit(note)">Edit</button>
+                        <button class="btn btn-danger" type="button" @onclick="() => DeleteAsync(note.Id)">Delete</button>
+                    </div>
+                </article>
+            }
+        </div>
+    }
+</section>
+
+@code {
+    private readonly List<NoteDto> _notes = [];
+    private readonly NoteFormModel _form = new();
+    private Guid? _editingId;
+    private bool _showEditor;
+    private bool _loading = true;
+    private bool _busy;
+    private string? _error;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender)
+        {
+            return;
+        }
+
+        await LoadAsync();
+        StateHasChanged();
+    }
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        _error = null;
+        try
+        {
+            var notes = await Api.GetNotesAsync();
+            _notes.Clear();
+            _notes.AddRange(notes);
+        }
+        catch (ApiClientException ex)
+        {
+            _error = ex.Message;
+        }
+        catch (Exception)
+        {
+            _error = "Unable to load notes. Is the API running on https://localhost:7200?";
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private void StartCreate()
+    {
+        _editingId = null;
+        _form.Title = string.Empty;
+        _form.Content = string.Empty;
+        _showEditor = true;
+    }
+
+    private void StartEdit(NoteDto note)
+    {
+        _editingId = note.Id;
+        _form.Title = note.Title;
+        _form.Content = note.Content;
+        _showEditor = true;
+    }
+
+    private void CancelEdit()
+    {
+        _showEditor = false;
+        _editingId = null;
+    }
+
+    private async Task SaveAsync()
+    {
+        _busy = true;
+        _error = null;
+        try
+        {
+            if (_editingId is null)
+            {
+                await Api.CreateNoteAsync(_form);
+            }
+            else
+            {
+                await Api.UpdateNoteAsync(_editingId.Value, _form);
+            }
+
+            _showEditor = false;
+            _editingId = null;
+            await LoadAsync();
+        }
+        catch (ApiClientException ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task DeleteAsync(Guid id)
+    {
+        _error = null;
+        try
+        {
+            await Api.DeleteNoteAsync(id);
+            await LoadAsync();
+        }
+        catch (ApiClientException ex)
+        {
+            _error = ex.Message;
+        }
+    }
+}
