@@ -1,0 +1,119 @@
+@page "/notifications"
+@rendermode @(new InteractiveServerRenderMode(prerender: false))
+@using SecureNotes.Web.Models
+@using SecureNotes.Web.Services
+@inject SecureNotesApiClient Api
+@inject AuthenticationStateProvider AuthStateProvider
+@inject NavigationManager Nav
+
+<PageTitle>Notifications · SecureNotes</PageTitle>
+
+<section class="notes-shell">
+    <header class="notes-header">
+        <div>
+            <p class="eyebrow">Inbox</p>
+            <h1>Notifications</h1>
+            <p class="muted">In-app alerts for notes, reminders, and retros. Matching demo emails land in API App_Data/emails.</p>
+        </div>
+        <button class="btn btn-secondary" type="button" @onclick="MarkAllAsync" disabled="@_busy">Mark all read</button>
+    </header>
+
+    @if (!string.IsNullOrWhiteSpace(_error))
+    {
+        <div class="alert">@_error</div>
+    }
+
+    @if (_loading)
+    {
+        <p class="muted">Loading...</p>
+    }
+    else if (_items.Count == 0)
+    {
+        <div class="empty">
+            <h2>No notifications yet</h2>
+            <p>Create a note or start a retrospective to generate alerts.</p>
+        </div>
+    }
+    else
+    {
+        <div class="notify-list">
+            @foreach (var item in _items)
+            {
+                <article class="notify-card @(item.IsRead ? "" : "unread")">
+                    <div class="note-badges">
+                        <span class="badge">@item.Kind</span>
+                        @if (!item.IsRead) { <span class="badge">New</span> }
+                    </div>
+                    <h3>@item.Title</h3>
+                    <p>@item.Message</p>
+                    <div class="meta">
+                        <span>@item.CreatedAtUtc.ToLocalTime().ToString("g")</span>
+                    </div>
+                    @if (!item.IsRead)
+                    {
+                        <div class="actions">
+                            <button class="btn btn-ghost" type="button" @onclick="() => MarkReadAsync(item.Id)">Mark read</button>
+                        </div>
+                    }
+                </article>
+            }
+        </div>
+    }
+</section>
+
+@code {
+    private readonly List<NotificationDto> _items = [];
+    private bool _loading = true;
+    private bool _busy;
+    private string? _error;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        var auth = await AuthStateProvider.GetAuthenticationStateAsync();
+        if (auth.User.Identity?.IsAuthenticated != true)
+        {
+            Nav.NavigateTo("/login?returnUrl=/notifications");
+            return;
+        }
+        await LoadAsync();
+        StateHasChanged();
+    }
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        _error = null;
+        try
+        {
+            var items = await Api.GetNotificationsAsync();
+            _items.Clear();
+            _items.AddRange(items);
+        }
+        catch (ApiClientException ex) { _error = ex.Message; }
+        catch { _error = "Unable to load notifications."; }
+        finally { _loading = false; }
+    }
+
+    private async Task MarkReadAsync(Guid id)
+    {
+        try
+        {
+            await Api.MarkNotificationReadAsync(id);
+            await LoadAsync();
+        }
+        catch (ApiClientException ex) { _error = ex.Message; }
+    }
+
+    private async Task MarkAllAsync()
+    {
+        _busy = true;
+        try
+        {
+            await Api.MarkAllNotificationsReadAsync();
+            await LoadAsync();
+        }
+        catch (ApiClientException ex) { _error = ex.Message; }
+        finally { _busy = false; }
+    }
+}

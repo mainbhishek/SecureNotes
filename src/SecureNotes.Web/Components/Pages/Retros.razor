@@ -1,0 +1,143 @@
+@page "/retros"
+@rendermode @(new InteractiveServerRenderMode(prerender: false))
+@using SecureNotes.Web.Models
+@using SecureNotes.Web.Services
+@inject SecureNotesApiClient Api
+@inject AuthenticationStateProvider AuthStateProvider
+@inject NavigationManager Nav
+
+<PageTitle>Retrospectives · SecureNotes</PageTitle>
+
+<section class="notes-shell">
+    <header class="notes-header">
+        <div>
+            <p class="eyebrow">Team workspace</p>
+            <h1>Live retrospectives</h1>
+            <p class="muted">Create a board, share the join code, and run the meeting in realtime with SignalR.</p>
+        </div>
+    </header>
+
+    @if (!string.IsNullOrWhiteSpace(_error))
+    {
+        <div class="alert">@_error</div>
+    }
+
+    <div class="editor-card">
+        <h2>Start a new board</h2>
+        <div class="field">
+            <label>Title</label>
+            <input class="input" @bind="_newTitle" placeholder="Sprint 12 retro" />
+        </div>
+        <div class="actions">
+            <button class="btn btn-primary" type="button" @onclick="CreateAsync" disabled="@_busy">Create board</button>
+        </div>
+    </div>
+
+    <div class="editor-card">
+        <h2>Join with code</h2>
+        <div class="field">
+            <label>Join code</label>
+            <input class="input" @bind="_joinCode" placeholder="ABC123" />
+        </div>
+        <div class="actions">
+            <button class="btn btn-secondary" type="button" @onclick="JoinAsync">Open board</button>
+        </div>
+    </div>
+
+    <h2 class="section-title">Your boards</h2>
+    @if (_loading)
+    {
+        <p class="muted">Loading...</p>
+    }
+    else if (_boards.Count == 0)
+    {
+        <div class="empty"><p>No boards yet. Create one for your next retro.</p></div>
+    }
+    else
+    {
+        <div class="notes-grid">
+            @foreach (var board in _boards)
+            {
+                <article class="note-card">
+                    <div class="note-badges">
+                        <span class="badge">@board.Status</span>
+                        <span class="badge muted-badge">@board.JoinCode</span>
+                    </div>
+                    <h3>@board.Title</h3>
+                    <div class="meta">
+                        <span>Created @board.CreatedAtUtc.ToLocalTime().ToString("g")</span>
+                    </div>
+                    <div class="actions">
+                        <a class="btn btn-primary" href="@($"/retros/{board.JoinCode}")">Open live</a>
+                    </div>
+                </article>
+            }
+        </div>
+    }
+</section>
+
+@code {
+    private readonly List<RetroBoardDto> _boards = [];
+    private string _newTitle = string.Empty;
+    private string _joinCode = string.Empty;
+    private bool _loading = true;
+    private bool _busy;
+    private string? _error;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        var auth = await AuthStateProvider.GetAuthenticationStateAsync();
+        if (auth.User.Identity?.IsAuthenticated != true)
+        {
+            Nav.NavigateTo("/login?returnUrl=/retros");
+            return;
+        }
+        await LoadAsync();
+        StateHasChanged();
+    }
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        _error = null;
+        try
+        {
+            var boards = await Api.GetRetrosAsync();
+            _boards.Clear();
+            _boards.AddRange(boards);
+        }
+        catch (ApiClientException ex) { _error = ex.Message; }
+        catch { _error = "Unable to load retros."; }
+        finally { _loading = false; }
+    }
+
+    private async Task CreateAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_newTitle))
+        {
+            _error = "Enter a board title.";
+            return;
+        }
+
+        _busy = true;
+        _error = null;
+        try
+        {
+            var board = await Api.CreateRetroAsync(_newTitle.Trim());
+            Nav.NavigateTo($"/retros/{board.JoinCode}");
+        }
+        catch (ApiClientException ex) { _error = ex.Message; }
+        finally { _busy = false; }
+    }
+
+    private void JoinAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_joinCode))
+        {
+            _error = "Enter a join code.";
+            return;
+        }
+        Nav.NavigateTo($"/retros/{_joinCode.Trim().ToUpperInvariant()}");
+    }
+}

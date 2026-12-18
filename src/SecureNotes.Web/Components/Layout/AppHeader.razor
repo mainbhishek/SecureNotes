@@ -1,6 +1,7 @@
 @rendermode InteractiveServer
 @using SecureNotes.Web.Services
 @inject JwtAuthStateProvider AuthState
+@inject SecureNotesApiClient Api
 @inject NavigationManager Nav
 
 <header class="topbar">
@@ -9,6 +10,14 @@
         <AuthorizeView>
             <Authorized>
                 <a href="/notes">Notes</a>
+                <a href="/retros">Retros</a>
+                <a href="/notifications" class="notify-link">
+                    Alerts
+                    @if (_unread > 0)
+                    {
+                        <span class="notify-count">@_unread</span>
+                    }
+                </a>
                 <span class="user-chip">@context.User.Identity?.Name</span>
                 <button class="btn btn-ghost" type="button" @onclick="SignOutAsync">Sign out</button>
             </Authorized>
@@ -21,6 +30,26 @@
 </header>
 
 @code {
+    private int _unread;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        try
+        {
+            var auth = await AuthState.GetAuthenticationStateAsync();
+            if (auth.User.Identity?.IsAuthenticated == true)
+            {
+                _unread = await Api.GetUnreadCountAsync();
+                StateHasChanged();
+            }
+        }
+        catch
+        {
+            // Header should stay usable even if the API is briefly down.
+        }
+    }
+
     private async Task SignOutAsync()
     {
         await AuthState.SignOutAsync();

@@ -3,7 +3,6 @@
 @using SecureNotes.Web.Models
 @using SecureNotes.Web.Services
 @inject SecureNotesApiClient Api
-@inject TokenStore TokenStore
 @inject AuthenticationStateProvider AuthStateProvider
 @inject NavigationManager Nav
 
@@ -14,14 +13,27 @@
         <div>
             <p class="eyebrow">Private workspace</p>
             <h1>My notes</h1>
-            <p class="muted">Only notes owned by your user id are returned by the API.</p>
+            <p class="muted">Pin, archive, tag, and set reminders — with email + in-app alerts.</p>
         </div>
         <button class="btn btn-secondary" type="button" @onclick="StartCreate">New note</button>
     </header>
 
+    <div class="toolbar">
+        <input class="input" placeholder="Search title, content, or tags" @bind="_search" @bind:event="oninput" @onkeyup="OnSearchKey" />
+        <label class="check">
+            <InputCheckbox @bind-Value="_includeArchived" />
+            Show archived
+        </label>
+        <button class="btn btn-ghost" type="button" @onclick="LoadAsync" disabled="@_loading">Refresh</button>
+    </div>
+
     @if (!string.IsNullOrWhiteSpace(_error))
     {
         <div class="alert">@_error</div>
+    }
+    @if (!string.IsNullOrWhiteSpace(_info))
+    {
+        <div class="alert success">@_info</div>
     }
 
     @if (_showEditor)
@@ -40,6 +52,21 @@
                     <InputTextArea @bind-Value="_form.Content" class="textarea" rows="8" />
                     <ValidationMessage For="() => _form.Content" />
                 </div>
+                <div class="field">
+                    <label>Tags (comma separated)</label>
+                    <InputText @bind-Value="_form.Tags" class="input" placeholder="work, ideas" />
+                </div>
+                <div class="field-row">
+                    <label class="check"><InputCheckbox @bind-Value="_form.IsPinned" /> Pin</label>
+                    @if (_editingId is not null)
+                    {
+                        <label class="check"><InputCheckbox @bind-Value="_form.IsArchived" /> Archive</label>
+                    }
+                </div>
+                <div class="field">
+                    <label>Reminder (local time, optional)</label>
+                    <InputDate Type="InputDateType.DateTimeLocal" @bind-Value="_form.ReminderLocal" class="input" />
+                </div>
                 <div class="actions">
                     <button class="btn btn-primary" type="submit" disabled="@_busy">Save</button>
                     <button class="btn btn-ghost" type="button" @onclick="CancelEdit">Cancel</button>
@@ -56,7 +83,7 @@
     {
         <div class="empty">
             <h2>No notes yet</h2>
-            <p>Create your first note to see owner-scoped CRUD in action.</p>
+            <p>Create a note with a reminder to see email + notification delivery.</p>
         </div>
     }
     else
@@ -64,18 +91,29 @@
         <div class="notes-grid">
             @foreach (var note in _notes)
             {
-                <article class="note-card">
+                <article class="note-card @(note.IsPinned ? "pinned" : "") @(note.IsArchived ? "archived" : "")">
+                    <div class="note-badges">
+                        @if (note.IsPinned) { <span class="badge">Pinned</span> }
+                        @if (note.IsArchived) { <span class="badge muted-badge">Archived</span> }
+                        @if (note.ReminderAtUtc is not null) { <span class="badge">Reminder</span> }
+                    </div>
                     <h3>@note.Title</h3>
                     <p>@note.Content</p>
+                    @if (!string.IsNullOrWhiteSpace(note.Tags))
+                    {
+                        <div class="tags">@note.Tags</div>
+                    }
                     <div class="meta">
                         <span>Created @note.CreatedAtUtc.ToLocalTime().ToString("g")</span>
-                        @if (note.UpdatedAtUtc is not null)
+                        @if (note.ReminderAtUtc is not null)
                         {
-                            <span>Updated @note.UpdatedAtUtc.Value.ToLocalTime().ToString("g")</span>
+                            <span>Remind @note.ReminderAtUtc.Value.ToLocalTime().ToString("g")</span>
                         }
                     </div>
                     <div class="actions">
                         <button class="btn btn-ghost" type="button" @onclick="() => StartEdit(note)">Edit</button>
+                        <button class="btn btn-ghost" type="button" @onclick="() => TogglePinAsync(note)">@(note.IsPinned ? "Unpin" : "Pin")</button>
+                        <button class="btn btn-ghost" type="button" @onclick="() => ToggleArchiveAsync(note)">@(note.IsArchived ? "Unarchive" : "Archive")</button>
                         <button class="btn btn-danger" type="button" @onclick="() => DeleteAsync(note.Id)">Delete</button>
                     </div>
                 </article>
@@ -91,24 +129,27 @@
     private bool _showEditor;
     private bool _loading = true;
     private bool _busy;
+    private bool _includeArchived;
+    private string _search = string.Empty;
     private string? _error;
+    private string? _info;
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (!firstRender)
-        {
-            return;
-        }
-
+        if (!firstRender) return;
         var auth = await AuthStateProvider.GetAuthenticationStateAsync();
         if (auth.User.Identity?.IsAuthenticated != true)
         {
             Nav.NavigateTo("/login?returnUrl=/notes");
             return;
         }
-
         await LoadAsync();
         StateHasChanged();
+    }
+
+    private async Task OnSearchKey(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter") await LoadAsync();
     }
 
     private async Task LoadAsync()
@@ -117,22 +158,13 @@
         _error = null;
         try
         {
-            var notes = await Api.GetNotesAsync();
+            var notes = await Api.GetNotesAsync(_includeArchived, _search);
             _notes.Clear();
             _notes.AddRange(notes);
         }
-        catch (ApiClientException ex)
-        {
-            _error = ex.Message;
-        }
-        catch (Exception)
-        {
-            _error = "Unable to load notes. Is the API running on https://localhost:7200?";
-        }
-        finally
-        {
-            _loading = false;
-        }
+        catch (ApiClientException ex) { _error = ex.Message; }
+        catch { _error = "Unable to load notes. Is the API running?"; }
+        finally { _loading = false; }
     }
 
     private void StartCreate()
@@ -140,7 +172,12 @@
         _editingId = null;
         _form.Title = string.Empty;
         _form.Content = string.Empty;
+        _form.Tags = string.Empty;
+        _form.IsPinned = false;
+        _form.IsArchived = false;
+        _form.ReminderLocal = null;
         _showEditor = true;
+        _info = null;
     }
 
     private void StartEdit(NoteDto note)
@@ -148,7 +185,12 @@
         _editingId = note.Id;
         _form.Title = note.Title;
         _form.Content = note.Content;
+        _form.Tags = note.Tags;
+        _form.IsPinned = note.IsPinned;
+        _form.IsArchived = note.IsArchived;
+        _form.ReminderLocal = note.ReminderAtUtc?.ToLocalTime();
         _showEditor = true;
+        _info = null;
     }
 
     private void CancelEdit()
@@ -166,37 +208,65 @@
             if (_editingId is null)
             {
                 await Api.CreateNoteAsync(_form);
+                _info = "Note saved. Check Notifications and App_Data/emails for the demo email.";
             }
             else
             {
                 await Api.UpdateNoteAsync(_editingId.Value, _form);
+                _info = "Note updated.";
             }
-
             _showEditor = false;
             _editingId = null;
             await LoadAsync();
         }
-        catch (ApiClientException ex)
+        catch (ApiClientException ex) { _error = ex.Message; }
+        finally { _busy = false; }
+    }
+
+    private async Task TogglePinAsync(NoteDto note)
+    {
+        try
         {
-            _error = ex.Message;
+            await Api.UpdateNoteAsync(note.Id, new NoteFormModel
+            {
+                Title = note.Title,
+                Content = note.Content,
+                Tags = note.Tags,
+                IsPinned = !note.IsPinned,
+                IsArchived = note.IsArchived,
+                ReminderLocal = note.ReminderAtUtc?.ToLocalTime()
+            });
+            await LoadAsync();
         }
-        finally
+        catch (ApiClientException ex) { _error = ex.Message; }
+    }
+
+    private async Task ToggleArchiveAsync(NoteDto note)
+    {
+        try
         {
-            _busy = false;
+            await Api.UpdateNoteAsync(note.Id, new NoteFormModel
+            {
+                Title = note.Title,
+                Content = note.Content,
+                Tags = note.Tags,
+                IsPinned = note.IsPinned,
+                IsArchived = !note.IsArchived,
+                ReminderLocal = note.ReminderAtUtc?.ToLocalTime()
+            });
+            _includeArchived = true;
+            await LoadAsync();
         }
+        catch (ApiClientException ex) { _error = ex.Message; }
     }
 
     private async Task DeleteAsync(Guid id)
     {
-        _error = null;
         try
         {
             await Api.DeleteNoteAsync(id);
             await LoadAsync();
         }
-        catch (ApiClientException ex)
-        {
-            _error = ex.Message;
-        }
+        catch (ApiClientException ex) { _error = ex.Message; }
     }
 }

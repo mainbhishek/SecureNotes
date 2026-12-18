@@ -19,9 +19,12 @@ public sealed class NotesController : ControllerBase
 
     [HttpGet]
     [ProducesResponseType(typeof(IReadOnlyList<NoteDto>), StatusCodes.Status200OK)]
-    public async Task<ActionResult<IReadOnlyList<NoteDto>>> GetMine(CancellationToken cancellationToken)
+    public async Task<ActionResult<IReadOnlyList<NoteDto>>> GetMine(
+        [FromQuery] bool includeArchived = false,
+        [FromQuery] string? q = null,
+        CancellationToken cancellationToken = default)
     {
-        var notes = await _noteService.GetMyNotesAsync(User.GetUserId(), cancellationToken);
+        var notes = await _noteService.GetMyNotesAsync(User.GetUserId(), includeArchived, q, cancellationToken);
         return Ok(notes);
     }
 

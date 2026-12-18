@@ -1,0 +1,270 @@
+@page "/retros/{Code}"
+@rendermode @(new InteractiveServerRenderMode(prerender: false))
+@implements IAsyncDisposable
+@using Microsoft.AspNetCore.SignalR.Client
+@using SecureNotes.Web.Models
+@using SecureNotes.Web.Services
+@inject SecureNotesApiClient Api
+@inject TokenStore TokenStore
+@inject IConfiguration Config
+@inject AuthenticationStateProvider AuthStateProvider
+@inject NavigationManager Nav
+
+<PageTitle>@(_board?.Title ?? "Retro") · SecureNotes</PageTitle>
+
+<section class="notes-shell retro-shell">
+    @if (!string.IsNullOrWhiteSpace(_error))
+    {
+        <div class="alert">@_error</div>
+    }
+
+    @if (_board is null)
+    {
+        <p class="muted">Connecting to board...</p>
+    }
+    else
+    {
+        <header class="notes-header">
+            <div>
+                <p class="eyebrow">Live retro · @_hubStatus</p>
+                <h1>@_board.Title</h1>
+                <p class="muted">Join code <strong>@_board.JoinCode</strong> · status @_board.Status</p>
+            </div>
+            <div class="actions" style="margin-top:0">
+                <a class="btn btn-ghost" href="/retros">All boards</a>
+                @if (_board.IsOwner && _board.Status != "Locked")
+                {
+                    <button class="btn btn-secondary" type="button" @onclick="LockAsync">Lock board</button>
+                }
+            </div>
+        </header>
+
+        @if (_board.Status != "Locked")
+        {
+            <div class="editor-card">
+                <div class="field-row">
+                    <select class="input" @bind="_draftColumn">
+                        <option value="WentWell">Went well</option>
+                        <option value="Improve">Improve</option>
+                        <option value="Actions">Action items</option>
+                    </select>
+                    <input class="input" @bind="_draftText" placeholder="Add a card for the team..." />
+                    <button class="btn btn-primary" type="button" @onclick="AddCardAsync" disabled="@_busy">Add</button>
+                </div>
+            </div>
+        }
+
+        <div class="retro-columns">
+            @foreach (var col in _columns)
+            {
+                <section class="retro-column">
+                    <h2>@col.Label</h2>
+                    @foreach (var card in CardsFor(col.Key))
+                    {
+                        <article class="retro-card">
+                            <p>@card.Text</p>
+                            <div class="meta">
+                                <span>@card.AuthorName</span>
+                                <span>@card.Votes votes</span>
+                            </div>
+                            @if (_board.Status != "Locked")
+                            {
+                                <div class="actions">
+                                    <button class="btn btn-ghost" type="button" @onclick="() => VoteAsync(card.Id)">+1</button>
+                                    @foreach (var other in _columns.Where(c => c.Key != col.Key))
+                                    {
+                                        <button class="btn btn-ghost" type="button" @onclick="() => MoveAsync(card.Id, other.Key)">→ @other.Short</button>
+                                    }
+                                    <button class="btn btn-danger" type="button" @onclick="() => DeleteAsync(card.Id)">Delete</button>
+                                </div>
+                            }
+                        </article>
+                    }
+                </section>
+            }
+        </div>
+    }
+</section>
+
+@code {
+    [Parameter] public string Code { get; set; } = string.Empty;
+
+    private static readonly (string Key, string Label, string Short)[] _columns =
+    [
+        ("WentWell", "Went well", "Well"),
+        ("Improve", "Improve", "Improve"),
+        ("Actions", "Action items", "Actions")
+    ];
+
+    private HubConnection? _hub;
+    private RetroBoardDto? _board;
+    private readonly List<RetroCardDto> _cards = [];
+    private string _draftColumn = "WentWell";
+    private string _draftText = string.Empty;
+    private string _hubStatus = "offline";
+    private bool _busy;
+    private string? _error;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+
+        var auth = await AuthStateProvider.GetAuthenticationStateAsync();
+        if (auth.User.Identity?.IsAuthenticated != true)
+        {
+            Nav.NavigateTo($"/login?returnUrl=/retros/{Code}");
+            return;
+        }
+
+        try
+        {
+            _board = await Api.GetRetroByCodeAsync(Code);
+            _cards.Clear();
+            _cards.AddRange(_board.Cards);
+            await ConnectHubAsync();
+        }
+        catch (ApiClientException ex) { _error = ex.Message; }
+        catch (Exception ex) { _error = ex.Message; }
+
+        StateHasChanged();
+    }
+
+    private IEnumerable<RetroCardDto> CardsFor(string column)
+        => _cards.Where(c => c.ColumnKey.Equals(column, StringComparison.OrdinalIgnoreCase))
+            .OrderByDescending(c => c.Votes)
+            .ThenBy(c => c.CreatedAtUtc);
+
+    private async Task ConnectHubAsync()
+    {
+        var token = await TokenStore.GetTokenAsync();
+        if (string.IsNullOrWhiteSpace(token))
+        {
+            _error = "Missing access token. Sign in again.";
+            return;
+        }
+
+        var apiBase = Config["ApiBaseUrl"] ?? "http://localhost:5200/";
+        var hubUrl = new Uri(new Uri(apiBase), "hubs/retro");
+
+        _hub = new HubConnectionBuilder()
+            .WithUrl(hubUrl, options =>
+            {
+                options.AccessTokenProvider = () => Task.FromResult<string?>(token);
+                options.HttpMessageHandlerFactory = _ => new HttpClientHandler
+                {
+                    ServerCertificateCustomValidationCallback = HttpClientHandler.DangerousAcceptAnyServerCertificateValidator
+                };
+            })
+            .WithAutomaticReconnect()
+            .Build();
+
+        _hub.On<RetroBoardDto>("BoardSnapshot", board =>
+        {
+            _board = board;
+            _cards.Clear();
+            _cards.AddRange(board.Cards);
+            InvokeAsync(StateHasChanged);
+        });
+
+        _hub.On<RetroCardDto>("CardAdded", card =>
+        {
+            if (_cards.All(c => c.Id != card.Id))
+            {
+                _cards.Add(card);
+            }
+            InvokeAsync(StateHasChanged);
+        });
+
+        _hub.On<RetroCardDto>("CardUpdated", card =>
+        {
+            var idx = _cards.FindIndex(c => c.Id == card.Id);
+            if (idx >= 0) _cards[idx] = card;
+            else _cards.Add(card);
+            InvokeAsync(StateHasChanged);
+        });
+
+        _hub.On<Guid>("CardDeleted", id =>
+        {
+            _cards.RemoveAll(c => c.Id == id);
+            InvokeAsync(StateHasChanged);
+        });
+
+        _hub.On<RetroBoardDto>("BoardLocked", board =>
+        {
+            _board = board;
+            _cards.Clear();
+            _cards.AddRange(board.Cards);
+            InvokeAsync(StateHasChanged);
+        });
+
+        _hub.Reconnecting += _ =>
+        {
+            _hubStatus = "reconnecting";
+            return InvokeAsync(StateHasChanged);
+        };
+        _hub.Reconnected += _ =>
+        {
+            _hubStatus = "live";
+            return _hub.InvokeAsync("JoinBoard", Code);
+        };
+        _hub.Closed += _ =>
+        {
+            _hubStatus = "offline";
+            return InvokeAsync(StateHasChanged);
+        };
+
+        await _hub.StartAsync();
+        await _hub.InvokeAsync("JoinBoard", Code);
+        _hubStatus = "live";
+    }
+
+    private async Task AddCardAsync()
+    {
+        if (_hub is null || string.IsNullOrWhiteSpace(_draftText)) return;
+        _busy = true;
+        _error = null;
+        try
+        {
+            await _hub.InvokeAsync("AddCard", Code, _draftColumn, _draftText.Trim());
+            _draftText = string.Empty;
+        }
+        catch (Exception ex) { _error = ex.Message; }
+        finally { _busy = false; }
+    }
+
+    private async Task VoteAsync(Guid cardId)
+    {
+        if (_hub is null) return;
+        try { await _hub.InvokeAsync("VoteCard", Code, cardId); }
+        catch (Exception ex) { _error = ex.Message; }
+    }
+
+    private async Task MoveAsync(Guid cardId, string column)
+    {
+        if (_hub is null) return;
+        try { await _hub.InvokeAsync("MoveCard", Code, cardId, column); }
+        catch (Exception ex) { _error = ex.Message; }
+    }
+
+    private async Task DeleteAsync(Guid cardId)
+    {
+        if (_hub is null) return;
+        try { await _hub.InvokeAsync("DeleteCard", Code, cardId); }
+        catch (Exception ex) { _error = ex.Message; }
+    }
+
+    private async Task LockAsync()
+    {
+        if (_hub is null) return;
+        try { await _hub.InvokeAsync("LockBoard", Code); }
+        catch (Exception ex) { _error = ex.Message; }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_hub is not null)
+        {
+            await _hub.DisposeAsync();
+        }
+    }
+}

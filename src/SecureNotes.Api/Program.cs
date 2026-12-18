@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi;
+using SecureNotes.Api.Hubs;
 using SecureNotes.Api.Middleware;
 using SecureNotes.Application;
 using SecureNotes.Infrastructure;
@@ -14,6 +15,7 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddApplication();
 builder.Services.AddInfrastructure(builder.Configuration);
 builder.Services.AddControllers();
+builder.Services.AddSignalR();
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(options =>
 {
@@ -21,7 +23,7 @@ builder.Services.AddSwaggerGen(options =>
     {
         Title = "SecureNotes API",
         Version = "v1",
-        Description = "JWT-secured personal notes API with owner-only access."
+        Description = "JWT-secured notes, notifications, and realtime retrospective boards."
     });
 
     options.AddSecurityDefinition("Bearer", new OpenApiSecurityScheme
@@ -63,6 +65,21 @@ builder.Services
             IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwt.Key)),
             ClockSkew = TimeSpan.FromMinutes(1)
         };
+
+        options.Events = new JwtBearerEvents
+        {
+            OnMessageReceived = context =>
+            {
+                var accessToken = context.Request.Query["access_token"];
+                var path = context.HttpContext.Request.Path;
+                if (!string.IsNullOrEmpty(accessToken) && path.StartsWithSegments("/hubs/retro"))
+                {
+                    context.Token = accessToken;
+                }
+
+                return Task.CompletedTask;
+            }
+        };
     });
 
 builder.Services.AddAuthorization();
@@ -75,7 +92,8 @@ builder.Services.AddCors(options =>
                 "https://localhost:7201",
                 "http://localhost:5201")
             .AllowAnyHeader()
-            .AllowAnyMethod();
+            .AllowAnyMethod()
+            .AllowCredentials();
     });
 });
 
@@ -104,6 +122,7 @@ app.UseCors("BlazorClient");
 app.UseAuthentication();
 app.UseAuthorization();
 app.MapControllers();
+app.MapHub<RetroHub>("/hubs/retro");
 
 app.Run();
 

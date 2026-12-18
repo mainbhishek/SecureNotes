@@ -39,9 +39,15 @@ public sealed class SecureNotesApiClient
         return await ReadAsync<AuthResponseDto>(response);
     }
 
-    public async Task<IReadOnlyList<NoteDto>> GetNotesAsync()
+    public async Task<IReadOnlyList<NoteDto>> GetNotesAsync(bool includeArchived = false, string? search = null)
     {
-        var response = await _http.GetAsync("api/notes");
+        var url = $"api/notes?includeArchived={includeArchived.ToString().ToLowerInvariant()}";
+        if (!string.IsNullOrWhiteSpace(search))
+        {
+            url += $"&q={Uri.EscapeDataString(search)}";
+        }
+
+        var response = await _http.GetAsync(url);
         return await ReadAsync<List<NoteDto>>(response);
     }
 
@@ -50,7 +56,10 @@ public sealed class SecureNotesApiClient
         var response = await _http.PostAsJsonAsync("api/notes", new
         {
             model.Title,
-            model.Content
+            model.Content,
+            model.Tags,
+            model.IsPinned,
+            ReminderAtUtc = ToUtc(model.ReminderLocal)
         });
         return await ReadAsync<NoteDto>(response);
     }
@@ -60,7 +69,11 @@ public sealed class SecureNotesApiClient
         var response = await _http.PutAsJsonAsync($"api/notes/{id}", new
         {
             model.Title,
-            model.Content
+            model.Content,
+            model.Tags,
+            model.IsPinned,
+            model.IsArchived,
+            ReminderAtUtc = ToUtc(model.ReminderLocal)
         });
         return await ReadAsync<NoteDto>(response);
     }
@@ -70,6 +83,60 @@ public sealed class SecureNotesApiClient
         var response = await _http.DeleteAsync($"api/notes/{id}");
         await EnsureSuccessAsync(response);
     }
+
+    public async Task<IReadOnlyList<NotificationDto>> GetNotificationsAsync()
+    {
+        var response = await _http.GetAsync("api/notifications");
+        return await ReadAsync<List<NotificationDto>>(response);
+    }
+
+    public async Task<int> GetUnreadCountAsync()
+    {
+        var response = await _http.GetAsync("api/notifications/unread-count");
+        var dto = await ReadAsync<UnreadCountDto>(response);
+        return dto.Count;
+    }
+
+    public async Task MarkNotificationReadAsync(Guid id)
+    {
+        var response = await _http.PostAsync($"api/notifications/{id}/read", null);
+        await EnsureSuccessAsync(response);
+    }
+
+    public async Task MarkAllNotificationsReadAsync()
+    {
+        var response = await _http.PostAsync("api/notifications/read-all", null);
+        await EnsureSuccessAsync(response);
+    }
+
+    public async Task<IReadOnlyList<RetroBoardDto>> GetRetrosAsync()
+    {
+        var response = await _http.GetAsync("api/retros");
+        return await ReadAsync<List<RetroBoardDto>>(response);
+    }
+
+    public async Task<RetroBoardDto> CreateRetroAsync(string title)
+    {
+        var response = await _http.PostAsJsonAsync("api/retros", new { Title = title });
+        return await ReadAsync<RetroBoardDto>(response);
+    }
+
+    public async Task<RetroBoardDto> GetRetroByCodeAsync(string code)
+    {
+        var response = await _http.GetAsync($"api/retros/code/{Uri.EscapeDataString(code)}");
+        return await ReadAsync<RetroBoardDto>(response);
+    }
+
+    public async Task<RetroBoardDto> LockRetroAsync(string code)
+    {
+        var response = await _http.PostAsync($"api/retros/code/{Uri.EscapeDataString(code)}/lock", null);
+        return await ReadAsync<RetroBoardDto>(response);
+    }
+
+    private static DateTime? ToUtc(DateTime? local)
+        => local.HasValue
+            ? DateTime.SpecifyKind(local.Value, DateTimeKind.Local).ToUniversalTime()
+            : null;
 
     private static async Task<T> ReadAsync<T>(HttpResponseMessage response)
     {

@@ -37,6 +37,10 @@ public sealed class NoteDto
     public Guid Id { get; set; }
     public string Title { get; set; } = string.Empty;
     public string Content { get; set; } = string.Empty;
+    public string Tags { get; set; } = string.Empty;
+    public bool IsPinned { get; set; }
+    public bool IsArchived { get; set; }
+    public DateTime? ReminderAtUtc { get; set; }
     public DateTime CreatedAtUtc { get; set; }
     public DateTime? UpdatedAtUtc { get; set; }
 }
@@ -48,6 +52,53 @@ public sealed class NoteFormModel
 
     [Required, MaxLength(10_000)]
     public string Content { get; set; } = string.Empty;
+
+    [MaxLength(200)]
+    public string Tags { get; set; } = string.Empty;
+
+    public bool IsPinned { get; set; }
+
+    public bool IsArchived { get; set; }
+
+    public DateTime? ReminderLocal { get; set; }
+}
+
+public sealed class NotificationDto
+{
+    public Guid Id { get; set; }
+    public string Title { get; set; } = string.Empty;
+    public string Message { get; set; } = string.Empty;
+    public string Kind { get; set; } = string.Empty;
+    public bool IsRead { get; set; }
+    public DateTime CreatedAtUtc { get; set; }
+    public Guid? RelatedNoteId { get; set; }
+}
+
+public sealed class UnreadCountDto
+{
+    public int Count { get; set; }
+}
+
+public sealed class RetroBoardDto
+{
+    public Guid Id { get; set; }
+    public string Title { get; set; } = string.Empty;
+    public string JoinCode { get; set; } = string.Empty;
+    public string Status { get; set; } = string.Empty;
+    public DateTime CreatedAtUtc { get; set; }
+    public bool IsOwner { get; set; }
+    public List<RetroCardDto> Cards { get; set; } = [];
+}
+
+public sealed class RetroCardDto
+{
+    public Guid Id { get; set; }
+    public string ColumnKey { get; set; } = string.Empty;
+    public string Text { get; set; } = string.Empty;
+    public string AuthorName { get; set; } = string.Empty;
+    public Guid AuthorId { get; set; }
+    public int Votes { get; set; }
+    public DateTime CreatedAtUtc { get; set; }
 }
 
 public sealed class ApiErrorDto

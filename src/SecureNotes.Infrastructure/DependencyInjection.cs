@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using SecureNotes.Application.Common.Interfaces;
+using SecureNotes.Infrastructure.Email;
 using SecureNotes.Infrastructure.Persistence;
 using SecureNotes.Infrastructure.Persistence.Repositories;
 using SecureNotes.Infrastructure.Security;
@@ -22,8 +23,11 @@ public static class DependencyInjection
 
         services.AddScoped<IUserRepository, UserRepository>();
         services.AddScoped<INoteRepository, NoteRepository>();
+        services.AddScoped<INotificationRepository, NotificationRepository>();
+        services.AddScoped<IRetroBoardRepository, RetroBoardRepository>();
         services.AddSingleton<IPasswordHasher, BcryptPasswordHasher>();
         services.AddSingleton<IJwtTokenService, JwtTokenService>();
+        services.AddSingleton<IAppEmailSender, FileAppEmailSender>();
 
         return services;
     }

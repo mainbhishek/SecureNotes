@@ -31,6 +31,13 @@ public sealed class UnauthorizedAppException : AppException
     }
 }
 
+public sealed class ForbiddenAppException : AppException
+{
+    public ForbiddenAppException(string message) : base(message, StatusCodes.Forbidden)
+    {
+    }
+}
+
 public sealed class ValidationAppException : AppException
 {
     public ValidationAppException(string message) : base(message, StatusCodes.BadRequest)
@@ -42,6 +49,7 @@ internal static class StatusCodes
 {
     public const int BadRequest = 400;
     public const int Unauthorized = 401;
+    public const int Forbidden = 403;
     public const int NotFound = 404;
     public const int Conflict = 409;
 }
