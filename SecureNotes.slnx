@@ -1,0 +1,12 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/SecureNotes.Api/SecureNotes.Api.csproj" />
+    <Project Path="src/SecureNotes.Application/SecureNotes.Application.csproj" />
+    <Project Path="src/SecureNotes.Domain/SecureNotes.Domain.csproj" />
+    <Project Path="src/SecureNotes.Infrastructure/SecureNotes.Infrastructure.csproj" />
+    <Project Path="src/SecureNotes.Web/SecureNotes.Web.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/SecureNotes.UnitTests/SecureNotes.UnitTests.csproj" />
+  </Folder>
+</Solution>
