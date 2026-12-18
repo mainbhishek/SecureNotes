@@ -1,5 +1,5 @@
 @page "/notes"
-@rendermode InteractiveServer
+@rendermode @(new InteractiveServerRenderMode(prerender: false))
 @attribute [Authorize]
 @using SecureNotes.Web.Models
 @using SecureNotes.Web.Services

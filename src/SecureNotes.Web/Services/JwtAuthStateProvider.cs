@@ -1,5 +1,7 @@
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Components.Authorization;
 
 namespace SecureNotes.Web.Services;
@@ -7,11 +9,13 @@ namespace SecureNotes.Web.Services;
 public sealed class JwtAuthStateProvider : AuthenticationStateProvider
 {
     private readonly TokenStore _tokenStore;
+    private readonly IHttpContextAccessor _httpContextAccessor;
     private readonly ClaimsPrincipal _anonymous = new(new ClaimsIdentity());
 
-    public JwtAuthStateProvider(TokenStore tokenStore)
+    public JwtAuthStateProvider(TokenStore tokenStore, IHttpContextAccessor httpContextAccessor)
     {
         _tokenStore = tokenStore;
+        _httpContextAccessor = httpContextAccessor;
     }
 
     public override async Task<AuthenticationState> GetAuthenticationStateAsync()
@@ -22,19 +26,40 @@ public sealed class JwtAuthStateProvider : AuthenticationStateProvider
             return new AuthenticationState(_anonymous);
         }
 
-        var principal = CreatePrincipal(token);
-        return new AuthenticationState(principal);
+        return new AuthenticationState(CreatePrincipal(token));
     }
 
     public async Task SignInAsync(string token, UserProfile profile)
     {
         await _tokenStore.SaveAsync(token, profile);
-        NotifyAuthenticationStateChanged(Task.FromResult(new AuthenticationState(CreatePrincipal(token))));
+
+        var principal = CreatePrincipal(token);
+        var httpContext = _httpContextAccessor.HttpContext;
+        if (httpContext is not null)
+        {
+            await httpContext.SignInAsync(
+                CookieAuthenticationDefaults.AuthenticationScheme,
+                principal,
+                new AuthenticationProperties
+                {
+                    IsPersistent = true,
+                    ExpiresUtc = DateTimeOffset.UtcNow.AddHours(8)
+                });
+        }
+
+        NotifyAuthenticationStateChanged(Task.FromResult(new AuthenticationState(principal)));
     }
 
     public async Task SignOutAsync()
     {
         await _tokenStore.ClearAsync();
+
+        var httpContext = _httpContextAccessor.HttpContext;
+        if (httpContext is not null)
+        {
+            await httpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
+        }
+
         NotifyAuthenticationStateChanged(Task.FromResult(new AuthenticationState(_anonymous)));
     }
 
@@ -42,7 +67,9 @@ public sealed class JwtAuthStateProvider : AuthenticationStateProvider
     {
         var handler = new JwtSecurityTokenHandler();
         var jwt = handler.ReadJwtToken(token);
-        var identity = new ClaimsIdentity(jwt.Claims, authenticationType: "jwt");
+        var identity = new ClaimsIdentity(
+            jwt.Claims,
+            authenticationType: CookieAuthenticationDefaults.AuthenticationScheme);
         return new ClaimsPrincipal(identity);
     }
 }
