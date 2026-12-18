@@ -1,62 +1,57 @@
 # SecureNotes
 
-Interview-ready **.NET 10** full-stack sample: JWT-secured personal notes **plus live team retrospectives**.
+**.NET 10** notes app with JWT auth, in-app notifications, demo email delivery, and **live anonymous retrospectives** (SignalR).
 
-## Why this project
+## Stack
 
-Shows the skills hiring managers expect from a mid-level .NET full-stack engineer:
-
-- Clean Architecture layering (Domain / Application / Infrastructure / Api / Web)
-- ASP.NET Core Web API + JWT authentication
-- BCrypt password hashing
-- Owner-scoped CRUD (prevents IDOR)
-- In-app notifications + demo email files (no SMTP required)
-- **SignalR realtime retrospective boards** for team meetings
-- Blazor Server UI consuming the API
-- Unit tests for auth and notes services
+- Clean Architecture: Domain / Application / Infrastructure / Api / Web
+- ASP.NET Core Web API + EF Core SQLite
+- JWT authentication + BCrypt password hashing
+- Blazor Server UI
+- SignalR hub for realtime retro boards
 
 ## Solution structure
 
 ```text
 SecureNotes/
 ├── src/
-│   ├── SecureNotes.Domain/          # Entities
-│   ├── SecureNotes.Application/     # Use cases, DTOs, interfaces
-│   ├── SecureNotes.Infrastructure/  # EF Core, JWT, BCrypt, email, repositories
-│   ├── SecureNotes.Api/             # HTTP API + Swagger + SignalR hub
-│   └── SecureNotes.Web/             # Blazor UI
+│   ├── SecureNotes.Domain/
+│   ├── SecureNotes.Application/
+│   ├── SecureNotes.Infrastructure/
+│   ├── SecureNotes.Api/          # REST + Swagger + SignalR
+│   └── SecureNotes.Web/          # Blazor UI
 └── tests/
     └── SecureNotes.UnitTests/
 ```
 
 ## Features
 
-### Notes (notes-app style)
-- Register / login → JWT access token
-- Create / read / update / delete notes
+### Notes
+- Register / login (JWT)
+- Create, edit, delete notes
 - Pin, archive, tags, search
 - Reminders → in-app notification + demo email when due
-- Note create/update also writes a demo email under `App_Data/emails`
 
 ### Notifications
 - Inbox at `/notifications`
 - Unread badge in the header
-- Mark one / mark all read
+- Mark one / mark all as read
+- Demo emails saved under API `App_Data/emails` (no SMTP)
 
 ### Live retrospectives
-- Create a board → share a 6-character join code
+- Create a board and share a join code
 - Columns: Went well / Improve / Action items
-- Realtime add, vote, move, delete via SignalR (`/hubs/retro`)
+- Anonymous cards (author names hidden)
+- Drag-and-drop between columns
+- One like or dislike per user per card
+- Realtime updates via SignalR (`/hubs/retro`)
 - Owner can lock the board when the meeting ends
-- Creating a board also sends a demo email with the join code
 
 ## Prerequisites
 
 - .NET 10 SDK
 
 ## Run locally
-
-Open **two terminals**.
 
 ### 1) API
 
@@ -65,10 +60,11 @@ cd src/SecureNotes.Api
 dotnet run --launch-profile http
 ```
 
-- API: http://localhost:5200  
-- Swagger: http://localhost:5200/swagger  
-- Hub: http://localhost:5200/hubs/retro  
-- Demo emails: `src/SecureNotes.Api/bin/.../App_Data/emails`
+| | URL |
+|---|---|
+| API | http://localhost:5200 |
+| Swagger | http://localhost:5200/swagger |
+| Hub | http://localhost:5200/hubs/retro |
 
 ### 2) Web UI
 
@@ -77,11 +73,9 @@ cd src/SecureNotes.Web
 dotnet run --launch-profile https
 ```
 
-- UI: https://localhost:7201  
+- UI: https://localhost:7201
 
-Then register, create notes with reminders, open **Retros**, and join the same board from two browsers to see live updates.
-
-> After schema changes, delete `securenotes.db` next to the API so `EnsureCreated` rebuilds tables.
+> After schema changes, delete `securenotes.db` next to the API so `EnsureCreated` rebuilds tables. Then register again (old JWTs will not match a wiped DB).
 
 ## Tests
 
@@ -89,18 +83,10 @@ Then register, create notes with reminders, open **Retros**, and join the same b
 dotnet test
 ```
 
-## Security notes (interview talking points)
+## Security
 
-1. **Passwords** are never stored in plain text (BCrypt).
-2. **JWT** is validated for issuer, audience, signing key, and lifetime.
-3. **Authorization** is required on notes, notifications, retros, and the SignalR hub.
-4. **Ownership checks** use `noteId + userId`; missing and foreign notes both return 404 (no IDOR leak).
-5. **SignalR** accepts JWT via `access_token` query string for hub connections.
-6. **Errors** are mapped to safe HTTP responses; stack traces are hidden outside Development.
-
-## Demo script (2 minutes)
-
-1. Register → create a pinned note with a near-term reminder → open Alerts.
-2. Check `App_Data/emails` for the matching HTML “email”.
-3. Create a retro board → copy join code → open `/retros/{code}` in two windows → add/vote cards live.
-4. Lock the board as owner.
+- Passwords hashed with BCrypt (never stored plain text)
+- JWT validated for issuer, audience, signing key, and lifetime
+- Notes / notifications / retros / SignalR require authorization
+- Note access is owner-scoped (`noteId` + `userId`); missing and foreign notes both return 404
+- SignalR accepts JWT via `access_token` query string
