@@ -101,7 +101,7 @@ public sealed class RetroService : IRetroService
             Id = Guid.NewGuid(),
             BoardId = board.Id,
             AuthorId = userId,
-            AuthorName = user.DisplayName,
+            AuthorName = "Anonymous",
             ColumnKey = column,
             Text = request.Text.Trim(),
             Votes = 0,
@@ -110,7 +110,7 @@ public sealed class RetroService : IRetroService
 
         await _boards.AddCardAsync(card, cancellationToken);
         await _boards.SaveChangesAsync(cancellationToken);
-        return MapCard(card);
+        return MapCard(card, userId);
     }
 
     public async Task<RetroCardDto> VoteAsync(Guid userId, string joinCode, Guid cardId, CancellationToken cancellationToken = default)
@@ -121,7 +121,7 @@ public sealed class RetroService : IRetroService
             ?? throw new NotFoundException("Card was not found.");
         card.Votes += 1;
         await _boards.SaveChangesAsync(cancellationToken);
-        return MapCard(card);
+        return MapCard(card, userId);
     }
 
     public async Task<RetroCardDto> MoveAsync(Guid userId, string joinCode, Guid cardId, MoveRetroCardRequest request, CancellationToken cancellationToken = default)
@@ -138,7 +138,7 @@ public sealed class RetroService : IRetroService
 
         card.ColumnKey = NormalizeColumn(request.ColumnKey);
         await _boards.SaveChangesAsync(cancellationToken);
-        return MapCard(card);
+        return MapCard(card, userId);
     }
 
     public async Task DeleteCardAsync(Guid userId, string joinCode, Guid cardId, CancellationToken cancellationToken = default)
@@ -230,18 +230,18 @@ public sealed class RetroService : IRetroService
         CreatedAtUtc = board.CreatedAtUtc,
         IsOwner = board.OwnerId == userId,
         Cards = includeCards
-            ? board.Cards.OrderBy(x => x.CreatedAtUtc).Select(MapCard).ToList()
+            ? board.Cards.OrderBy(x => x.CreatedAtUtc).Select(c => MapCard(c, userId)).ToList()
             : Array.Empty<RetroCardDto>()
     };
 
-    private static RetroCardDto MapCard(RetroCard card) => new()
+    private static RetroCardDto MapCard(RetroCard card, Guid viewerId) => new()
     {
         Id = card.Id,
         ColumnKey = card.ColumnKey,
         Text = card.Text,
-        AuthorName = card.AuthorName,
-        AuthorId = card.AuthorId,
         Votes = card.Votes,
+        AuthorId = card.AuthorId,
+        IsMine = card.AuthorId == viewerId,
         CreatedAtUtc = card.CreatedAtUtc
     };
 }

@@ -95,9 +95,9 @@ public sealed class RetroCardDto
     public Guid Id { get; set; }
     public string ColumnKey { get; set; } = string.Empty;
     public string Text { get; set; } = string.Empty;
-    public string AuthorName { get; set; } = string.Empty;
-    public Guid AuthorId { get; set; }
     public int Votes { get; set; }
+    public Guid AuthorId { get; set; }
+    public bool IsMine { get; set; }
     public DateTime CreatedAtUtc { get; set; }
 }
 

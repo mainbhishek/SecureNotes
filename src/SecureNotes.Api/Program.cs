@@ -124,6 +124,11 @@ app.UseAuthorization();
 app.MapControllers();
 app.MapHub<RetroHub>("/hubs/retro");
 
+if (app.Environment.IsDevelopment())
+{
+    app.MapGet("/", () => Results.Redirect("/swagger")).ExcludeFromDescription();
+}
+
 app.Run();
 
 public partial class Program;

@@ -12,7 +12,7 @@
 
 <PageTitle>@(_board?.Title ?? "Retro") · SecureNotes</PageTitle>
 
-<section class="notes-shell retro-shell">
+<section class="retro-shell">
     @if (!string.IsNullOrWhiteSpace(_error))
     {
         <div class="alert">@_error</div>
@@ -20,17 +20,24 @@
 
     @if (_board is null)
     {
-        <p class="muted">Connecting to board...</p>
+        <p class="muted retro-loading">Connecting to live board...</p>
     }
     else
     {
-        <header class="notes-header">
-            <div>
-                <p class="eyebrow">Live retro · @_hubStatus</p>
+        <header class="retro-top">
+            <div class="retro-top-copy">
+                <div class="retro-status-row">
+                    <span class="live-dot @_hubStatus"></span>
+                    <span class="eyebrow">Anonymous retro · @_hubStatus</span>
+                </div>
                 <h1>@_board.Title</h1>
-                <p class="muted">Join code <strong>@_board.JoinCode</strong> · status @_board.Status</p>
+                <p class="muted">
+                    Join code <span class="join-code">@_board.JoinCode</span>
+                    · @_board.Status
+                    · names hidden so feedback stays honest
+                </p>
             </div>
-            <div class="actions" style="margin-top:0">
+            <div class="retro-top-actions">
                 <a class="btn btn-ghost" href="/retros">All boards</a>
                 @if (_board.IsOwner && _board.Status != "Locked")
                 {
@@ -41,43 +48,70 @@
 
         @if (_board.Status != "Locked")
         {
-            <div class="editor-card">
-                <div class="field-row">
-                    <select class="input" @bind="_draftColumn">
-                        <option value="WentWell">Went well</option>
-                        <option value="Improve">Improve</option>
-                        <option value="Actions">Action items</option>
-                    </select>
-                    <input class="input" @bind="_draftText" placeholder="Add a card for the team..." />
-                    <button class="btn btn-primary" type="button" @onclick="AddCardAsync" disabled="@_busy">Add</button>
+            <div class="retro-composer">
+                <div class="composer-cols">
+                    @foreach (var col in _columns)
+                    {
+                        <button type="button"
+                                class="composer-col @(_draftColumn == col.Key ? "active" : "")"
+                                @onclick="() => _draftColumn = col.Key">
+                            @col.Label
+                        </button>
+                    }
+                </div>
+                <div class="composer-input-row">
+                    <input class="input" @bind="_draftText" @bind:event="oninput"
+                           placeholder="Share feedback anonymously..."
+                           @onkeydown="OnComposerKey" />
+                    <button class="btn btn-primary" type="button" @onclick="AddCardAsync" disabled="@(_busy || string.IsNullOrWhiteSpace(_draftText))">
+                        Post
+                    </button>
                 </div>
             </div>
+        }
+        else
+        {
+            <div class="retro-locked-banner">This retrospective is locked. Voting and new cards are closed.</div>
         }
 
         <div class="retro-columns">
             @foreach (var col in _columns)
             {
-                <section class="retro-column">
-                    <h2>@col.Label</h2>
-                    @foreach (var card in CardsFor(col.Key))
+                var cards = CardsFor(col.Key).ToList();
+                <section class="retro-column col-@col.Key.ToLowerInvariant()">
+                    <header class="retro-column-head">
+                        <h2>@col.Label</h2>
+                        <span class="count-pill">@cards.Count</span>
+                    </header>
+                    @if (cards.Count == 0)
                     {
-                        <article class="retro-card">
+                        <p class="retro-empty">No cards yet</p>
+                    }
+                    @foreach (var card in cards)
+                    {
+                        <article class="retro-card @(card.IsMine ? "mine" : "")">
                             <p>@card.Text</p>
-                            <div class="meta">
-                                <span>@card.AuthorName</span>
-                                <span>@card.Votes votes</span>
-                            </div>
-                            @if (_board.Status != "Locked")
-                            {
-                                <div class="actions">
-                                    <button class="btn btn-ghost" type="button" @onclick="() => VoteAsync(card.Id)">+1</button>
-                                    @foreach (var other in _columns.Where(c => c.Key != col.Key))
-                                    {
-                                        <button class="btn btn-ghost" type="button" @onclick="() => MoveAsync(card.Id, other.Key)">→ @other.Short</button>
-                                    }
-                                    <button class="btn btn-danger" type="button" @onclick="() => DeleteAsync(card.Id)">Delete</button>
-                                </div>
-                            }
+                            <footer class="retro-card-foot">
+                                <button class="vote-btn" type="button"
+                                        disabled="@(_board.Status == "Locked")"
+                                        @onclick="() => VoteAsync(card.Id)"
+                                        title="Upvote">
+                                    ▲ @card.Votes
+                                </button>
+                                @if (_board.Status != "Locked" && (card.IsMine || _board.IsOwner))
+                                {
+                                    <div class="card-tools">
+                                        <select class="move-select" value="@card.ColumnKey"
+                                                @onchange="e => MoveAsync(card.Id, e.Value?.ToString() ?? card.ColumnKey)">
+                                            @foreach (var c in _columns)
+                                            {
+                                                <option value="@c.Key">@c.Label</option>
+                                            }
+                                        </select>
+                                        <button class="icon-btn danger" type="button" @onclick="() => DeleteAsync(card.Id)" title="Delete">×</button>
+                                    </div>
+                                }
+                            </footer>
                         </article>
                     }
                 </section>
@@ -104,6 +138,7 @@
     private string _hubStatus = "offline";
     private bool _busy;
     private string? _error;
+    private Guid _myUserId;
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
@@ -118,9 +153,11 @@
 
         try
         {
+            var profile = await TokenStore.GetProfileAsync();
+            _myUserId = profile?.UserId ?? Guid.Empty;
             _board = await Api.GetRetroByCodeAsync(Code);
             _cards.Clear();
-            _cards.AddRange(_board.Cards);
+            _cards.AddRange(_board.Cards.Select(WithMine));
             await ConnectHubAsync();
         }
         catch (ApiClientException ex) { _error = ex.Message; }
@@ -129,10 +166,24 @@
         StateHasChanged();
     }
 
+    private RetroCardDto WithMine(RetroCardDto card)
+    {
+        card.IsMine = _myUserId != Guid.Empty && card.AuthorId == _myUserId;
+        return card;
+    }
+
     private IEnumerable<RetroCardDto> CardsFor(string column)
         => _cards.Where(c => c.ColumnKey.Equals(column, StringComparison.OrdinalIgnoreCase))
             .OrderByDescending(c => c.Votes)
             .ThenBy(c => c.CreatedAtUtc);
+
+    private async Task OnComposerKey(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter" && !e.ShiftKey)
+        {
+            await AddCardAsync();
+        }
+    }
 
     private async Task ConnectHubAsync()
     {
@@ -162,7 +213,7 @@
         {
             _board = board;
             _cards.Clear();
-            _cards.AddRange(board.Cards);
+            _cards.AddRange(board.Cards.Select(WithMine));
             InvokeAsync(StateHasChanged);
         });
 
@@ -170,7 +221,7 @@
         {
             if (_cards.All(c => c.Id != card.Id))
             {
-                _cards.Add(card);
+                _cards.Add(WithMine(card));
             }
             InvokeAsync(StateHasChanged);
         });
@@ -178,8 +229,8 @@
         _hub.On<RetroCardDto>("CardUpdated", card =>
         {
             var idx = _cards.FindIndex(c => c.Id == card.Id);
-            if (idx >= 0) _cards[idx] = card;
-            else _cards.Add(card);
+            if (idx >= 0) _cards[idx] = WithMine(card);
+            else _cards.Add(WithMine(card));
             InvokeAsync(StateHasChanged);
         });
 
@@ -193,7 +244,7 @@
         {
             _board = board;
             _cards.Clear();
-            _cards.AddRange(board.Cards);
+            _cards.AddRange(board.Cards.Select(WithMine));
             InvokeAsync(StateHasChanged);
         });
 
@@ -234,14 +285,14 @@
 
     private async Task VoteAsync(Guid cardId)
     {
-        if (_hub is null) return;
+        if (_hub is null || _board?.Status == "Locked") return;
         try { await _hub.InvokeAsync("VoteCard", Code, cardId); }
         catch (Exception ex) { _error = ex.Message; }
     }
 
     private async Task MoveAsync(Guid cardId, string column)
     {
-        if (_hub is null) return;
+        if (_hub is null || string.IsNullOrWhiteSpace(column)) return;
         try { await _hub.InvokeAsync("MoveCard", Code, cardId, column); }
         catch (Exception ex) { _error = ex.Message; }
     }

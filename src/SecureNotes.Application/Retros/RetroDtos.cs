@@ -18,9 +18,9 @@ public sealed class RetroCardDto
     public required Guid Id { get; init; }
     public required string ColumnKey { get; init; }
     public required string Text { get; init; }
-    public required string AuthorName { get; init; }
-    public required Guid AuthorId { get; init; }
     public required int Votes { get; init; }
+    public required Guid AuthorId { get; init; }
+    public required bool IsMine { get; init; }
     public required DateTime CreatedAtUtc { get; init; }
 }
 
