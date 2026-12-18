@@ -104,7 +104,6 @@ public sealed class RetroService : IRetroService
             AuthorName = "Anonymous",
             ColumnKey = column,
             Text = request.Text.Trim(),
-            Votes = 0,
             CreatedAtUtc = DateTime.UtcNow
         };
 
@@ -113,13 +112,49 @@ public sealed class RetroService : IRetroService
         return MapCard(card, userId);
     }
 
-    public async Task<RetroCardDto> VoteAsync(Guid userId, string joinCode, Guid cardId, CancellationToken cancellationToken = default)
+    public async Task<RetroCardDto> VoteAsync(
+        Guid userId,
+        string joinCode,
+        Guid cardId,
+        int value,
+        CancellationToken cancellationToken = default)
     {
+        if (value is not (RetroVoteValues.Like or RetroVoteValues.Dislike))
+        {
+            throw new ValidationAppException("Vote must be like (1) or dislike (-1).");
+        }
+
         var board = await GetBoardOrThrowAsync(joinCode, withCards: true, cancellationToken);
         EnsureOpen(board);
         var card = board.Cards.FirstOrDefault(x => x.Id == cardId)
             ?? throw new NotFoundException("Card was not found.");
-        card.Votes += 1;
+
+        var existing = card.Votes.FirstOrDefault(v => v.UserId == userId);
+        if (existing is null)
+        {
+            var vote = new RetroVote
+            {
+                Id = Guid.NewGuid(),
+                CardId = card.Id,
+                UserId = userId,
+                Value = value,
+                CreatedAtUtc = DateTime.UtcNow
+            };
+            card.Votes.Add(vote);
+            await _boards.AddVoteAsync(vote, cancellationToken);
+        }
+        else if (existing.Value == value)
+        {
+            // Same vote again → clear (toggle off). One active vote per user.
+            card.Votes.Remove(existing);
+            _boards.RemoveVote(existing);
+        }
+        else
+        {
+            // Switch like ↔ dislike.
+            existing.Value = value;
+        }
+
         await _boards.SaveChangesAsync(cancellationToken);
         return MapCard(card, userId);
     }
@@ -230,14 +265,21 @@ public sealed class RetroService : IRetroService
             : Array.Empty<RetroCardDto>()
     };
 
-    private static RetroCardDto MapCard(RetroCard card, Guid viewerId) => new()
+    private static RetroCardDto MapCard(RetroCard card, Guid viewerId)
     {
-        Id = card.Id,
-        ColumnKey = card.ColumnKey,
-        Text = card.Text,
-        Votes = card.Votes,
-        AuthorId = card.AuthorId,
-        IsMine = card.AuthorId == viewerId,
-        CreatedAtUtc = card.CreatedAtUtc
-    };
+        var votes = card.Votes ?? Array.Empty<RetroVote>();
+        var mine = votes.FirstOrDefault(v => v.UserId == viewerId);
+        return new RetroCardDto
+        {
+            Id = card.Id,
+            ColumnKey = card.ColumnKey,
+            Text = card.Text,
+            Likes = votes.Count(v => v.Value == RetroVoteValues.Like),
+            Dislikes = votes.Count(v => v.Value == RetroVoteValues.Dislike),
+            MyVote = mine?.Value,
+            AuthorId = card.AuthorId,
+            IsMine = card.AuthorId == viewerId,
+            CreatedAtUtc = card.CreatedAtUtc
+        };
+    }
 }

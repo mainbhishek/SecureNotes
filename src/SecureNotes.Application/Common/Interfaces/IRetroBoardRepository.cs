@@ -11,5 +11,7 @@ public interface IRetroBoardRepository
     Task AddAsync(RetroBoard board, CancellationToken cancellationToken = default);
     Task AddCardAsync(RetroCard card, CancellationToken cancellationToken = default);
     void RemoveCard(RetroCard card);
+    Task AddVoteAsync(RetroVote vote, CancellationToken cancellationToken = default);
+    void RemoveVote(RetroVote vote);
     Task SaveChangesAsync(CancellationToken cancellationToken = default);
 }

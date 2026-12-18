@@ -18,7 +18,10 @@ public sealed class RetroCardDto
     public required Guid Id { get; init; }
     public required string ColumnKey { get; init; }
     public required string Text { get; init; }
-    public required int Votes { get; init; }
+    public required int Likes { get; init; }
+    public required int Dislikes { get; init; }
+    /// <summary>1 like, -1 dislike, null none. Null on broadcast to other clients.</summary>
+    public int? MyVote { get; init; }
     public required Guid AuthorId { get; init; }
     public required bool IsMine { get; init; }
     public required DateTime CreatedAtUtc { get; init; }
@@ -43,4 +46,11 @@ public sealed class MoveRetroCardRequest
 {
     [Required, MaxLength(32)]
     public string ColumnKey { get; set; } = "WentWell";
+}
+
+public sealed class VoteRetroCardRequest
+{
+    /// <summary>1 = like, -1 = dislike. Sending the same value again clears the vote.</summary>
+    [Range(-1, 1)]
+    public int Value { get; set; }
 }

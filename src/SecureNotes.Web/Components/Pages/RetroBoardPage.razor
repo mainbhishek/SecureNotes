@@ -74,7 +74,7 @@
             <div class="retro-locked-banner">This retrospective is locked. Voting and new cards are closed.</div>
         }
 
-        <p class="retro-hint muted">Drag cards between columns · tap the thumbs-up to vote</p>
+        <p class="retro-hint muted">Drag cards between columns · one like or dislike per person</p>
         <div class="retro-columns">
             @foreach (var col in _columns)
             {
@@ -96,28 +96,43 @@
                     }
                     @foreach (var card in cards)
                     {
-                        <article class="retro-card @(card.IsMine ? "mine" : "") @(_draggingId == card.Id ? "dragging" : "")"
-                                 draggable="@(_board.Status != "Locked")"
+                        <article class="retro-card @(card.IsMine ? "mine" : "") @(_draggingId == card.Id ? "dragging" : "") @(_board.Status != "Locked" ? "is-draggable" : "")"
+                                 data-card-id="@card.Id"
+                                 draggable="@(_board.Status != "Locked" ? "true" : "false")"
                                  @ondragstart="() => OnDragStart(card)"
                                  @ondragend="OnDragEnd">
                             @if (_board.Status != "Locked")
                             {
-                                <span class="drag-handle" title="Drag to another column">⋮⋮</span>
+                                <span class="drag-handle" title="Drag to another column" aria-hidden="true">⋮⋮</span>
                             }
                             <p>@card.Text</p>
                             <footer class="retro-card-foot">
-                                <button class="vote-btn" type="button"
-                                        disabled="@(_board.Status == "Locked")"
-                                        @onclick="() => VoteAsync(card.Id)"
-                                        @onclick:stopPropagation
-                                        title="Thumbs up">
-                                    <svg class="thumb-icon" viewBox="0 0 24 24" aria-hidden="true">
-                                        <path d="M14 9V5a3 3 0 0 0-3-3l-4 9v11h11.28a2 2 0 0 0 2-1.7l1.38-9a2 2 0 0 0-2-2.3H14zM7 22H4a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2h3"
-                                              fill="none" stroke="currentColor" stroke-width="1.8"
-                                              stroke-linecap="round" stroke-linejoin="round" />
-                                    </svg>
-                                    <span>@card.Votes</span>
-                                </button>
+                                <div class="vote-group">
+                                    <button class="vote-btn @(card.MyVote == 1 ? "active like" : "")" type="button"
+                                            disabled="@(_board.Status == "Locked")"
+                                            @onclick="() => VoteAsync(card.Id, 1)"
+                                            @onclick:stopPropagation
+                                            title="Like (one per person)">
+                                        <svg class="thumb-icon" viewBox="0 0 24 24" aria-hidden="true">
+                                            <path d="M14 9V5a3 3 0 0 0-3-3l-4 9v11h11.28a2 2 0 0 0 2-1.7l1.38-9a2 2 0 0 0-2-2.3H14zM7 22H4a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2h3"
+                                                  fill="none" stroke="currentColor" stroke-width="1.8"
+                                                  stroke-linecap="round" stroke-linejoin="round" />
+                                        </svg>
+                                        <span>@card.Likes</span>
+                                    </button>
+                                    <button class="vote-btn @(card.MyVote == -1 ? "active dislike" : "")" type="button"
+                                            disabled="@(_board.Status == "Locked")"
+                                            @onclick="() => VoteAsync(card.Id, -1)"
+                                            @onclick:stopPropagation
+                                            title="Dislike (one per person)">
+                                        <svg class="thumb-icon down" viewBox="0 0 24 24" aria-hidden="true">
+                                            <path d="M10 15v4a3 3 0 0 0 3 3l4-9V2H5.72a2 2 0 0 0-2 1.7l-1.38 9a2 2 0 0 0 2 2.3H10zM17 2h3a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-3"
+                                                  fill="none" stroke="currentColor" stroke-width="1.8"
+                                                  stroke-linecap="round" stroke-linejoin="round" />
+                                        </svg>
+                                        <span>@card.Dislikes</span>
+                                    </button>
+                                </div>
                                 @if (_board.Status != "Locked" && (card.IsMine || _board.IsOwner))
                                 {
                                     <button class="icon-btn danger" type="button"
@@ -173,7 +188,7 @@
             _myUserId = profile?.UserId ?? Guid.Empty;
             _board = await Api.GetRetroByCodeAsync(Code);
             _cards.Clear();
-            _cards.AddRange(_board.Cards.Select(WithMine));
+            _cards.AddRange(_board.Cards.Select(c => WithMine(c)));
             await ConnectHubAsync();
         }
         catch (ApiClientException ex) { _error = ex.Message; }
@@ -182,15 +197,22 @@
         StateHasChanged();
     }
 
-    private RetroCardDto WithMine(RetroCardDto card)
+    private RetroCardDto WithMine(RetroCardDto card, RetroCardDto? previous = null)
     {
         card.IsMine = _myUserId != Guid.Empty && card.AuthorId == _myUserId;
+        // Broadcasts omit MyVote so we keep this viewer's previous choice.
+        if (card.MyVote is null && previous is not null)
+        {
+            card.MyVote = previous.MyVote;
+        }
+
         return card;
     }
 
     private IEnumerable<RetroCardDto> CardsFor(string column)
         => _cards.Where(c => c.ColumnKey.Equals(column, StringComparison.OrdinalIgnoreCase))
-            .OrderByDescending(c => c.Votes)
+            .OrderByDescending(c => c.Likes - c.Dislikes)
+            .ThenByDescending(c => c.Likes)
             .ThenBy(c => c.CreatedAtUtc);
 
     private async Task OnComposerKey(KeyboardEventArgs e)
@@ -277,7 +299,7 @@
         {
             _board = board;
             _cards.Clear();
-            _cards.AddRange(board.Cards.Select(WithMine));
+            _cards.AddRange(board.Cards.Select(c => WithMine(c)));
             InvokeAsync(StateHasChanged);
         });
 
@@ -293,7 +315,7 @@
         _hub.On<RetroCardDto>("CardUpdated", card =>
         {
             var idx = _cards.FindIndex(c => c.Id == card.Id);
-            if (idx >= 0) _cards[idx] = WithMine(card);
+            if (idx >= 0) _cards[idx] = WithMine(card, _cards[idx]);
             else _cards.Add(WithMine(card));
             InvokeAsync(StateHasChanged);
         });
@@ -308,7 +330,7 @@
         {
             _board = board;
             _cards.Clear();
-            _cards.AddRange(board.Cards.Select(WithMine));
+            _cards.AddRange(board.Cards.Select(c => WithMine(c)));
             InvokeAsync(StateHasChanged);
         });
 
@@ -347,10 +369,10 @@
         finally { _busy = false; }
     }
 
-    private async Task VoteAsync(Guid cardId)
+    private async Task VoteAsync(Guid cardId, int value)
     {
         if (_hub is null || _board?.Status == "Locked") return;
-        try { await _hub.InvokeAsync("VoteCard", Code, cardId); }
+        try { await _hub.InvokeAsync("VoteCard", Code, cardId, value); }
         catch (Exception ex) { _error = ex.Message; }
     }
 

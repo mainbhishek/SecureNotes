@@ -14,6 +14,7 @@ public sealed class AppDbContext : DbContext
     public DbSet<AppNotification> Notifications => Set<AppNotification>();
     public DbSet<RetroBoard> RetroBoards => Set<RetroBoard>();
     public DbSet<RetroCard> RetroCards => Set<RetroCard>();
+    public DbSet<RetroVote> RetroVotes => Set<RetroVote>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -81,6 +82,17 @@ public sealed class AppDbContext : DbContext
             entity.HasOne(x => x.Board)
                 .WithMany(x => x.Cards)
                 .HasForeignKey(x => x.BoardId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<RetroVote>(entity =>
+        {
+            entity.ToTable("RetroVotes");
+            entity.HasKey(x => x.Id);
+            entity.HasIndex(x => new { x.CardId, x.UserId }).IsUnique();
+            entity.HasOne(x => x.Card)
+                .WithMany(x => x.Votes)
+                .HasForeignKey(x => x.CardId)
                 .OnDelete(DeleteBehavior.Cascade);
         });
     }

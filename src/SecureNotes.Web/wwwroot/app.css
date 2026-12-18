@@ -458,7 +458,9 @@ main { flex: 1; }
     margin-bottom: 0.65rem;
     transition: border-color 0.15s ease, transform 0.15s ease, opacity 0.15s ease;
 }
+.retro-card.is-draggable,
 .retro-card[draggable="true"] { cursor: grab; }
+.retro-card.is-draggable:active { cursor: grabbing; }
 .retro-card:hover { border-color: rgba(15, 92, 76, 0.35); }
 .retro-card.mine { box-shadow: inset 3px 0 0 var(--accent); }
 .retro-card.dragging {
@@ -487,6 +489,7 @@ main { flex: 1; }
     align-items: center;
     gap: 0.5rem;
 }
+.vote-group { display: inline-flex; align-items: center; gap: 0.35rem; }
 .vote-btn {
     border: 1px solid var(--line);
     background: #fff;
@@ -508,6 +511,16 @@ main { flex: 1; }
 .vote-btn:hover:not(:disabled) {
     border-color: rgba(15, 92, 76, 0.4);
     color: var(--accent);
+}
+.vote-btn.active.like {
+    background: rgba(15, 92, 76, 0.12);
+    border-color: rgba(15, 92, 76, 0.4);
+    color: var(--accent);
+}
+.vote-btn.active.dislike {
+    background: rgba(143, 45, 45, 0.1);
+    border-color: rgba(143, 45, 45, 0.35);
+    color: var(--danger);
 }
 .vote-btn:disabled { opacity: 0.55; cursor: default; }
 .icon-btn {

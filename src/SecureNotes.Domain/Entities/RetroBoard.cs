@@ -21,10 +21,28 @@ public class RetroCard
     public string AuthorName { get; set; } = string.Empty;
     public string ColumnKey { get; set; } = RetroColumns.WentWell;
     public string Text { get; set; } = string.Empty;
-    public int Votes { get; set; }
     public DateTime CreatedAtUtc { get; set; }
 
     public RetroBoard Board { get; set; } = null!;
+    public ICollection<RetroVote> Votes { get; set; } = new List<RetroVote>();
+}
+
+public class RetroVote
+{
+    public Guid Id { get; set; }
+    public Guid CardId { get; set; }
+    public Guid UserId { get; set; }
+    /// <summary>1 = like, -1 = dislike.</summary>
+    public int Value { get; set; }
+    public DateTime CreatedAtUtc { get; set; }
+
+    public RetroCard Card { get; set; } = null!;
+}
+
+public static class RetroVoteValues
+{
+    public const int Like = 1;
+    public const int Dislike = -1;
 }
 
 public static class RetroStatuses

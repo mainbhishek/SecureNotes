@@ -29,6 +29,7 @@ public sealed class RetroBoardRepository : IRetroBoardRepository
     public Task<RetroBoard?> GetByJoinCodeWithCardsAsync(string joinCode, CancellationToken cancellationToken = default)
         => _db.RetroBoards
             .Include(x => x.Cards)
+                .ThenInclude(c => c.Votes)
             .FirstOrDefaultAsync(x => x.JoinCode == joinCode, cancellationToken);
 
     public async Task AddAsync(RetroBoard board, CancellationToken cancellationToken = default)
@@ -38,6 +39,11 @@ public sealed class RetroBoardRepository : IRetroBoardRepository
         => await _db.RetroCards.AddAsync(card, cancellationToken);
 
     public void RemoveCard(RetroCard card) => _db.RetroCards.Remove(card);
+
+    public async Task AddVoteAsync(RetroVote vote, CancellationToken cancellationToken = default)
+        => await _db.RetroVotes.AddAsync(vote, cancellationToken);
+
+    public void RemoveVote(RetroVote vote) => _db.RetroVotes.Remove(vote);
 
     public Task SaveChangesAsync(CancellationToken cancellationToken = default)
         => _db.SaveChangesAsync(cancellationToken);

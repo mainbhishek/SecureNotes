@@ -31,14 +31,16 @@ public sealed class RetroHub : Hub
             ColumnKey = columnKey,
             Text = text
         });
-        await Clients.Group(GroupName(joinCode)).SendAsync("CardAdded", card);
+        await Clients.OthersInGroup(GroupName(joinCode)).SendAsync("CardAdded", WithoutMyVote(card));
+        await Clients.Caller.SendAsync("CardAdded", card);
     }
 
-    public async Task VoteCard(string joinCode, Guid cardId)
+    public async Task VoteCard(string joinCode, Guid cardId, int value)
     {
         var userId = Context.User!.GetUserId();
-        var card = await _retros.VoteAsync(userId, joinCode, cardId);
-        await Clients.Group(GroupName(joinCode)).SendAsync("CardUpdated", card);
+        var card = await _retros.VoteAsync(userId, joinCode, cardId, value);
+        await Clients.OthersInGroup(GroupName(joinCode)).SendAsync("CardUpdated", WithoutMyVote(card));
+        await Clients.Caller.SendAsync("CardUpdated", card);
     }
 
     public async Task MoveCard(string joinCode, Guid cardId, string columnKey)
@@ -48,7 +50,7 @@ public sealed class RetroHub : Hub
         {
             ColumnKey = columnKey
         });
-        await Clients.Group(GroupName(joinCode)).SendAsync("CardUpdated", card);
+        await Clients.Group(GroupName(joinCode)).SendAsync("CardUpdated", WithoutMyVote(card));
     }
 
     public async Task DeleteCard(string joinCode, Guid cardId)
@@ -66,4 +68,17 @@ public sealed class RetroHub : Hub
     }
 
     private static string GroupName(string joinCode) => $"retro:{joinCode.Trim().ToUpperInvariant()}";
+
+    private static RetroCardDto WithoutMyVote(RetroCardDto card) => new()
+    {
+        Id = card.Id,
+        ColumnKey = card.ColumnKey,
+        Text = card.Text,
+        Likes = card.Likes,
+        Dislikes = card.Dislikes,
+        MyVote = null,
+        AuthorId = card.AuthorId,
+        IsMine = false,
+        CreatedAtUtc = card.CreatedAtUtc
+    };
 }
