@@ -7,6 +7,7 @@ public sealed class TokenStore
     private const string TokenKey = "sn.access_token";
     private const string ProfileKey = "sn.profile";
     private readonly ProtectedSessionStorage _storage;
+    private string? _accessToken;
 
     public TokenStore(ProtectedSessionStorage storage)
     {
@@ -15,21 +16,33 @@ public sealed class TokenStore
 
     public async Task SaveAsync(string token, UserProfile profile)
     {
+        _accessToken = token;
         await _storage.SetAsync(TokenKey, token);
         await _storage.SetAsync(ProfileKey, profile);
     }
 
     public async Task<string?> GetTokenAsync()
     {
+        if (!string.IsNullOrWhiteSpace(_accessToken))
+        {
+            return _accessToken;
+        }
+
         try
         {
             var result = await _storage.GetAsync<string>(TokenKey);
-            return result.Success ? result.Value : null;
+            if (result.Success && !string.IsNullOrWhiteSpace(result.Value))
+            {
+                _accessToken = result.Value;
+                return _accessToken;
+            }
         }
         catch
         {
-            return null;
+            // Session storage may be unavailable outside the interactive circuit.
         }
+
+        return null;
     }
 
     public async Task<UserProfile?> GetProfileAsync()
@@ -47,6 +60,7 @@ public sealed class TokenStore
 
     public async Task ClearAsync()
     {
+        _accessToken = null;
         await _storage.DeleteAsync(TokenKey);
         await _storage.DeleteAsync(ProfileKey);
     }

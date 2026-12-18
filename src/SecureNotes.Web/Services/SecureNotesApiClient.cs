@@ -86,7 +86,14 @@ public sealed class SecureNotesApiClient
         }
 
         var body = await response.Content.ReadAsStringAsync();
-        var message = TryExtractError(body) ?? $"Request failed ({(int)response.StatusCode}).";
+        var message = TryExtractError(body);
+        if (string.IsNullOrWhiteSpace(message))
+        {
+            message = (int)response.StatusCode == 401
+                ? "Unauthorized. Please sign out and sign in again."
+                : $"Request failed ({(int)response.StatusCode}).";
+        }
+
         throw new ApiClientException(message, (int)response.StatusCode);
     }
 

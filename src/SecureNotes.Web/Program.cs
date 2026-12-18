@@ -26,15 +26,21 @@ builder.Services.AddScoped<AuthorizedHttpMessageHandler>();
 var apiBaseUrl = builder.Configuration["ApiBaseUrl"]
     ?? "http://localhost:5200/";
 
-builder.Services.AddHttpClient<SecureNotesApiClient>(client =>
+// Scoped HttpClient so the auth handler shares the same TokenStore as the Blazor circuit.
+builder.Services.AddScoped(sp =>
 {
-    client.BaseAddress = new Uri(apiBaseUrl);
-})
-.AddHttpMessageHandler<AuthorizedHttpMessageHandler>()
-.ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler
-{
-    ServerCertificateCustomValidationCallback = HttpClientHandler.DangerousAcceptAnyServerCertificateValidator
+    var authHandler = sp.GetRequiredService<AuthorizedHttpMessageHandler>();
+    authHandler.InnerHandler = new HttpClientHandler
+    {
+        ServerCertificateCustomValidationCallback = HttpClientHandler.DangerousAcceptAnyServerCertificateValidator
+    };
+
+    return new HttpClient(authHandler)
+    {
+        BaseAddress = new Uri(apiBaseUrl)
+    };
 });
+builder.Services.AddScoped<SecureNotesApiClient>();
 
 var app = builder.Build();
 
