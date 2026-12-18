@@ -131,11 +131,7 @@ public sealed class RetroService : IRetroService
         var card = board.Cards.FirstOrDefault(x => x.Id == cardId)
             ?? throw new NotFoundException("Card was not found.");
 
-        if (card.AuthorId != userId && board.OwnerId != userId)
-        {
-            throw new ForbiddenAppException("Only the author or board owner can move this card.");
-        }
-
+        // Any participant can move cards during an open meeting (facilitation).
         card.ColumnKey = NormalizeColumn(request.ColumnKey);
         await _boards.SaveChangesAsync(cancellationToken);
         return MapCard(card, userId);

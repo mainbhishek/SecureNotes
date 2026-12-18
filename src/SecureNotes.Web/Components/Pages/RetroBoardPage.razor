@@ -74,42 +74,56 @@
             <div class="retro-locked-banner">This retrospective is locked. Voting and new cards are closed.</div>
         }
 
+        <p class="retro-hint muted">Drag cards between columns · tap the thumbs-up to vote</p>
         <div class="retro-columns">
             @foreach (var col in _columns)
             {
                 var cards = CardsFor(col.Key).ToList();
-                <section class="retro-column col-@col.Key.ToLowerInvariant()">
+                <section class="retro-column col-@col.Key.ToLowerInvariant() @(_dropColumn == col.Key ? "drop-target" : "")"
+                         @ondragover:preventDefault
+                         @ondragenter:preventDefault
+                         @ondragenter="() => OnDragEnter(col.Key)"
+                         @ondragleave="() => OnDragLeave(col.Key)"
+                         @ondrop:preventDefault
+                         @ondrop="() => OnDropAsync(col.Key)">
                     <header class="retro-column-head">
                         <h2>@col.Label</h2>
                         <span class="count-pill">@cards.Count</span>
                     </header>
                     @if (cards.Count == 0)
                     {
-                        <p class="retro-empty">No cards yet</p>
+                        <p class="retro-empty">Drop cards here</p>
                     }
                     @foreach (var card in cards)
                     {
-                        <article class="retro-card @(card.IsMine ? "mine" : "")">
+                        <article class="retro-card @(card.IsMine ? "mine" : "") @(_draggingId == card.Id ? "dragging" : "")"
+                                 draggable="@(_board.Status != "Locked")"
+                                 @ondragstart="() => OnDragStart(card)"
+                                 @ondragend="OnDragEnd">
+                            @if (_board.Status != "Locked")
+                            {
+                                <span class="drag-handle" title="Drag to another column">⋮⋮</span>
+                            }
                             <p>@card.Text</p>
                             <footer class="retro-card-foot">
                                 <button class="vote-btn" type="button"
                                         disabled="@(_board.Status == "Locked")"
                                         @onclick="() => VoteAsync(card.Id)"
-                                        title="Upvote">
-                                    ▲ @card.Votes
+                                        @onclick:stopPropagation
+                                        title="Thumbs up">
+                                    <svg class="thumb-icon" viewBox="0 0 24 24" aria-hidden="true">
+                                        <path d="M14 9V5a3 3 0 0 0-3-3l-4 9v11h11.28a2 2 0 0 0 2-1.7l1.38-9a2 2 0 0 0-2-2.3H14zM7 22H4a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2h3"
+                                              fill="none" stroke="currentColor" stroke-width="1.8"
+                                              stroke-linecap="round" stroke-linejoin="round" />
+                                    </svg>
+                                    <span>@card.Votes</span>
                                 </button>
                                 @if (_board.Status != "Locked" && (card.IsMine || _board.IsOwner))
                                 {
-                                    <div class="card-tools">
-                                        <select class="move-select" value="@card.ColumnKey"
-                                                @onchange="e => MoveAsync(card.Id, e.Value?.ToString() ?? card.ColumnKey)">
-                                            @foreach (var c in _columns)
-                                            {
-                                                <option value="@c.Key">@c.Label</option>
-                                            }
-                                        </select>
-                                        <button class="icon-btn danger" type="button" @onclick="() => DeleteAsync(card.Id)" title="Delete">×</button>
-                                    </div>
+                                    <button class="icon-btn danger" type="button"
+                                            @onclick="() => DeleteAsync(card.Id)"
+                                            @onclick:stopPropagation
+                                            title="Delete">×</button>
                                 }
                             </footer>
                         </article>
@@ -139,6 +153,8 @@
     private bool _busy;
     private string? _error;
     private Guid _myUserId;
+    private Guid? _draggingId;
+    private string? _dropColumn;
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
@@ -183,6 +199,54 @@
         {
             await AddCardAsync();
         }
+    }
+
+    private void OnDragStart(RetroCardDto card)
+    {
+        if (_board?.Status == "Locked") return;
+        _draggingId = card.Id;
+    }
+
+    private void OnDragEnd()
+    {
+        _draggingId = null;
+        _dropColumn = null;
+    }
+
+    private void OnDragEnter(string columnKey)
+    {
+        if (_draggingId is not null)
+        {
+            _dropColumn = columnKey;
+        }
+    }
+
+    private void OnDragLeave(string columnKey)
+    {
+        if (_dropColumn == columnKey)
+        {
+            _dropColumn = null;
+        }
+    }
+
+    private async Task OnDropAsync(string columnKey)
+    {
+        if (_draggingId is null || _board?.Status == "Locked")
+        {
+            OnDragEnd();
+            return;
+        }
+
+        var cardId = _draggingId.Value;
+        var card = _cards.FirstOrDefault(c => c.Id == cardId);
+        OnDragEnd();
+        if (card is null || card.ColumnKey.Equals(columnKey, StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        card.ColumnKey = columnKey;
+        await MoveAsync(cardId, columnKey);
     }
 
     private async Task ConnectHubAsync()
