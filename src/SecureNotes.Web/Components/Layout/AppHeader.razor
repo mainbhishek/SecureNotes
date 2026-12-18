@@ -1,0 +1,29 @@
+@rendermode InteractiveServer
+@using SecureNotes.Web.Services
+@inject JwtAuthStateProvider AuthState
+@inject NavigationManager Nav
+
+<header class="topbar">
+    <a class="logo" href="/">SecureNotes</a>
+    <nav>
+        <AuthorizeView>
+            <Authorized>
+                <a href="/notes">Notes</a>
+                <span class="user-chip">@context.User.Identity?.Name</span>
+                <button class="btn btn-ghost" type="button" @onclick="SignOutAsync">Sign out</button>
+            </Authorized>
+            <NotAuthorized>
+                <a href="/login">Sign in</a>
+                <a class="btn btn-primary btn-compact" href="/register">Register</a>
+            </NotAuthorized>
+        </AuthorizeView>
+    </nav>
+</header>
+
+@code {
+    private async Task SignOutAsync()
+    {
+        await AuthState.SignOutAsync();
+        Nav.NavigateTo("/login");
+    }
+}
