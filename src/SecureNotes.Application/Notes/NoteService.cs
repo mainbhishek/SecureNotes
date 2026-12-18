@@ -30,6 +30,7 @@ public sealed class NoteService : INoteService
         string? search = null,
         CancellationToken cancellationToken = default)
     {
+        await RequireUserAsync(userId, cancellationToken);
         await ProcessDueRemindersAsync(userId, cancellationToken);
         var notes = await _notes.GetByUserIdAsync(userId, includeArchived, search, cancellationToken);
         return notes.Select(Map).ToList();
@@ -43,8 +44,7 @@ public sealed class NoteService : INoteService
 
     public async Task<NoteDto> CreateAsync(Guid userId, CreateNoteRequest request, CancellationToken cancellationToken = default)
     {
-        var user = await _users.GetByIdAsync(userId, cancellationToken)
-            ?? throw new NotFoundException("User was not found.");
+        var user = await RequireUserAsync(userId, cancellationToken);
 
         var note = new Note
         {
@@ -193,6 +193,17 @@ public sealed class NoteService : INoteService
             HtmlBody = html,
             Kind = kind
         }, cancellationToken);
+    }
+
+    private async Task<User> RequireUserAsync(Guid userId, CancellationToken cancellationToken)
+    {
+        var user = await _users.GetByIdAsync(userId, cancellationToken);
+        if (user is null)
+        {
+            throw new UnauthorizedAppException("Your session is no longer valid. Please sign out and sign in again.");
+        }
+
+        return user;
     }
 
     private async Task<Note> GetOwnedNoteOrThrowAsync(Guid userId, Guid noteId, CancellationToken cancellationToken)

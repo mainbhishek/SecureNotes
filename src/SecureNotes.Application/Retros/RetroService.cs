@@ -40,7 +40,7 @@ public sealed class RetroService : IRetroService
     public async Task<RetroBoardDto> CreateAsync(Guid userId, CreateRetroBoardRequest request, CancellationToken cancellationToken = default)
     {
         var user = await _users.GetByIdAsync(userId, cancellationToken)
-            ?? throw new NotFoundException("User was not found.");
+            ?? throw new UnauthorizedAppException("Your session is no longer valid. Please sign out and sign in again.");
 
         var board = new RetroBoard
         {
@@ -93,7 +93,7 @@ public sealed class RetroService : IRetroService
         EnsureOpen(board);
 
         var user = await _users.GetByIdAsync(userId, cancellationToken)
-            ?? throw new NotFoundException("User was not found.");
+            ?? throw new UnauthorizedAppException("Your session is no longer valid. Please sign out and sign in again.");
 
         var column = NormalizeColumn(request.ColumnKey);
         var card = new RetroCard

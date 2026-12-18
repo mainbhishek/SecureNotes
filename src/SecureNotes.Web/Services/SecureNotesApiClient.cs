@@ -157,7 +157,7 @@ public sealed class SecureNotesApiClient
         if (string.IsNullOrWhiteSpace(message))
         {
             message = (int)response.StatusCode == 401
-                ? "Unauthorized. Please sign out and sign in again."
+                ? "Your session is no longer valid. Please sign out and sign in again."
                 : $"Request failed ({(int)response.StatusCode}).";
         }
 

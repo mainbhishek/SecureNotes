@@ -4,6 +4,7 @@
 @using SecureNotes.Web.Services
 @inject SecureNotesApiClient Api
 @inject AuthenticationStateProvider AuthStateProvider
+@inject JwtAuthStateProvider Auth
 @inject NavigationManager Nav
 
 <PageTitle>My notes · SecureNotes</PageTitle>
@@ -162,7 +163,7 @@
             _notes.Clear();
             _notes.AddRange(notes);
         }
-        catch (ApiClientException ex) { _error = ex.Message; }
+        catch (ApiClientException ex) { await HandleApiErrorAsync(ex); }
         catch { _error = "Unable to load notes. Is the API running?"; }
         finally { _loading = false; }
     }
@@ -219,7 +220,7 @@
             _editingId = null;
             await LoadAsync();
         }
-        catch (ApiClientException ex) { _error = ex.Message; }
+        catch (ApiClientException ex) { await HandleApiErrorAsync(ex); }
         finally { _busy = false; }
     }
 
@@ -238,7 +239,7 @@
             });
             await LoadAsync();
         }
-        catch (ApiClientException ex) { _error = ex.Message; }
+        catch (ApiClientException ex) { await HandleApiErrorAsync(ex); }
     }
 
     private async Task ToggleArchiveAsync(NoteDto note)
@@ -257,7 +258,19 @@
             _includeArchived = true;
             await LoadAsync();
         }
-        catch (ApiClientException ex) { _error = ex.Message; }
+        catch (ApiClientException ex) { await HandleApiErrorAsync(ex); }
+    }
+
+        private async Task HandleApiErrorAsync(ApiClientException ex)
+    {
+        if (ex.StatusCode == 401)
+        {
+            await Auth.SignOutAsync();
+            Nav.NavigateTo("/login?returnUrl=/notes");
+            return;
+        }
+
+        _error = ex.Message;
     }
 
     private async Task DeleteAsync(Guid id)
@@ -267,6 +280,6 @@
             await Api.DeleteNoteAsync(id);
             await LoadAsync();
         }
-        catch (ApiClientException ex) { _error = ex.Message; }
+        catch (ApiClientException ex) { await HandleApiErrorAsync(ex); }
     }
 }
